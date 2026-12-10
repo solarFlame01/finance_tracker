@@ -33,7 +33,7 @@ for handler in logging.root.handlers[:]:
 
 # Configura logging con file + console
 logging.basicConfig(
-    level=logging.DEBUG,
+    level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s',
     datefmt='%d/%m/%Y %H:%M:%S',
     force=True  # Sovrascrive qualsiasi config precedente
@@ -164,76 +164,41 @@ if 'etf_data' not in st.session_state:
     st.session_state.etf_data = load_etf_data()
 
 if 'etf_details' not in st.session_state:
-    st.session_state.etf_details = load_etf_details()  
-     
-if 'etf_transactions' not in st.session_state:
-    from database import get_etf_transaction_updated
-    st.session_state.etf_transactions = get_etf_transaction_updated()
+    st.session_state.etf_details = load_etf_details()
 
-if 'bottom_3_etf' not in st.session_state:
-    from database import get_bottom_3_etf
-    st.session_state.bottom_3_etf = get_bottom_3_etf()
+# Dataset letti da Supabase: chiave di session_state -> funzione di database.
+# Le chiavi mancanti vengono caricate IN PARALLELO (una round-trip HTTP invece
+# di ~17 sequenziali); le letture sono inoltre cacheate in database.py.
+import database as _db
+from concurrent.futures import ThreadPoolExecutor
 
-if 'top_3_etf' not in st.session_state:
-    from database import get_top_3_etf
-    st.session_state.top_3_etf = get_top_3_etf()
+_DATASET_LOADERS = {
+    'etf_transactions': _db.get_etf_transaction_updated,
+    'bottom_3_etf': _db.get_bottom_3_etf,
+    'top_3_etf': _db.get_top_3_etf,
+    'kpi_etf': _db.get_portfolio_kpi_etf,
+    'distribuzione_etf': _db.get_distribuzione_etf,
+    'distribuzione_settore': _db.get_distribuzione_settore,
+    'distribuzione_valuta_mercato': _db.get_distribuzione_valuta_mercato,
+    'distribuzione_area_geografica': _db.get_distribuzione_area_geografica,
+    'prezzo_medio_acquisto': _db.get_prezzo_medio_acquisto,
+    'asset_allocation': _db.get_asset_allocation,
+    'bond_transactions': _db.get_bond_transactions,
+    'rendimento_annuo': _db.get_rendimento_annuo,
+    'portfolio_overview': _db.get_portfolio_overview,
+    'bond_summary': _db.get_bond_summary,
+    'bond_coupons': _db.get_bond_coupons,
+    'rendimento_mensile': _db.get_rendimento_mensile,
+    'rendimento_cumulato': _db.get_rendimento_cumulato,
+}
 
-if 'kpi_etf' not in st.session_state:
-    from database import get_portfolio_kpi_etf
-    st.session_state.kpi_etf = get_portfolio_kpi_etf()
-
-if 'distribuzione_etf' not in st.session_state:
-    from database import get_distribuzione_etf
-    st.session_state.distribuzione_etf = get_distribuzione_etf()
-
-if 'distribuzione_settore' not in st.session_state:
-    from database import get_distribuzione_settore
-    st.session_state.distribuzione_settore = get_distribuzione_settore()
-
-if 'distribuzione_valuta_mercato' not in st.session_state:
-    from database import get_distribuzione_valuta_mercato
-    st.session_state.distribuzione_valuta_mercato = get_distribuzione_valuta_mercato()
-
-if 'distribuzione_area_geografica' not in st.session_state:
-    from database import get_distribuzione_area_geografica
-    st.session_state.distribuzione_area_geografica = get_distribuzione_area_geografica()
-
-if 'prezzo_medio_acquisto' not in st.session_state:
-    from database import get_prezzo_medio_acquisto
-    st.session_state.prezzo_medio_acquisto = get_prezzo_medio_acquisto()
-    
-if 'asset_allocation' not in st.session_state:
-    from database import get_asset_allocation
-    st.session_state.asset_allocation = get_asset_allocation()
-    
-if 'bond_transactions' not in st.session_state:
-    from database import get_bond_transactions
-    st.session_state.bond_transactions = get_bond_transactions()
-    
-if 'rendimento_annuo' not in st.session_state:
-    from database import get_rendimento_annuo
-    st.session_state.rendimento_annuo = get_rendimento_annuo()
-
-if 'portfolio_overview' not in st.session_state:
-    from database import get_portfolio_overview
-    st.session_state.portfolio_overview = get_portfolio_overview()
-
-if 'bond_summary' not in st.session_state:
-    from database import get_bond_summary
-    st.session_state.bond_summary = get_bond_summary()
-
-if 'bond_coupons' not in st.session_state:
-    from database import get_bond_coupons
-    st.session_state.bond_coupons = get_bond_coupons()
-
-if 'rendimento_mensile' not in st.session_state:
-    from database import get_rendimento_mensile
-    st.session_state.rendimento_mensile = get_rendimento_mensile()
-
-if 'rendimento_cumulato' not in st.session_state:
-    from database import get_rendimento_cumulato
-    st.session_state.rendimento_cumulato = get_rendimento_cumulato()
-    
+# Nota: bond_tracker imposta bond_transactions=None per forzare il reload.
+_mancanti = [k for k in _DATASET_LOADERS if k not in st.session_state]
+if _mancanti:
+    with ThreadPoolExecutor(max_workers=8) as _pool:
+        _futures = {k: _pool.submit(_DATASET_LOADERS[k]) for k in _mancanti}
+        for _k, _f in _futures.items():
+            st.session_state[_k] = _f.result()
 # Navigazione principale con sidebar menu
 def main():
     # Inizializzazione session state per la pagina attiva

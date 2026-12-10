@@ -27,6 +27,62 @@ url: str = get_secret("SUPABASE_URL")
 key: str = get_secret("SUPABASE_KEY")
 
 supabase: Client = create_client(supabase_url=url, supabase_key=key)
+
+# ---------------------------------------------------------------------------
+# Cache in-memory delle letture (condivisa tra sessioni/rerun del processo)
+# ---------------------------------------------------------------------------
+# Le funzioni get_* vengono avvolte in fondo al file con `_cached_read`: il
+# risultato resta valido CACHE_TTL_SECONDS. Ogni funzione di scrittura viene
+# avvolta con `_invalidates_cache`, che svuota la cache dopo la chiamata, cosi'
+# i dati riletti dopo un insert/upsert/update/delete sono sempre aggiornati.
+# La chiave include id(supabase) (il client puo' essere sostituito nei test) e
+# i risultati vuoti (tipico di un errore) non vengono memorizzati.
+import copy as _copy
+import functools as _functools
+import threading as _threading
+import time as _time
+
+CACHE_TTL_SECONDS = 300
+_CACHE: dict = {}
+_CACHE_LOCK = _threading.Lock()
+
+
+def clear_db_cache():
+    """Svuota la cache delle letture (da chiamare dopo scritture esterne)."""
+    with _CACHE_LOCK:
+        _CACHE.clear()
+
+
+def _cached_read(func):
+    @_functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            key = (func.__name__, id(supabase), args, tuple(sorted(kwargs.items())))
+            hash(key)
+        except TypeError:
+            return func(*args, **kwargs)
+        now = _time.monotonic()
+        with _CACHE_LOCK:
+            hit = _CACHE.get(key)
+            if hit and now - hit[0] < CACHE_TTL_SECONDS:
+                return _copy.deepcopy(hit[1])
+        result = func(*args, **kwargs)
+        if result:
+            with _CACHE_LOCK:
+                _CACHE[key] = (_time.monotonic(), _copy.deepcopy(result))
+        return result
+    return wrapper
+
+
+def _invalidates_cache(func):
+    @_functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        finally:
+            clear_db_cache()
+    return wrapper
+
 '''
 # Esempio SELECT
 response = (
@@ -169,7 +225,7 @@ def insert_holdings(etf_ticker, holdings):
     else:
         print("Nessun dato trovato, procediamo con l'inserimento.")
     
-    results = []
+    rows = []
     for row in holdings:
         data = {
            "etf_ticker": etf_ticker,
@@ -183,8 +239,12 @@ def insert_holdings(etf_ticker, holdings):
             "valuta_mercato": get_valid_value(row.get("Valuta di mercato"))
         }
 
-        res = supabase.table("etf_holdings").insert(data).execute()
-        results.append(res)
+        rows.append(data)
+
+    # Un'unica insert a batch (invece di una chiamata HTTP per riga)
+    results = []
+    if rows:
+        results.append(supabase.table("etf_holdings").insert(rows).execute())
     return results
 
 def get_portfolio_kpi_etf():
@@ -617,18 +677,23 @@ def insert_etf_history(history_df):
         # salto la giornata in corso (il close intraday non e' definitivo).
         oggi = _dt.date.today()
         history_df = history_df[pd.to_datetime(history_df['date']).dt.date < oggi]
-        for tk in history_df['ticker'].unique():
-            esistenti = set()
+        # Una sola lettura paginata (ticker, date) per tutti i ticker, invece
+        # di una per ticker.
+        tickers = list(history_df['ticker'].unique())
+        esistenti = set()
+        if tickers:
             start = 0
             while True:
-                res = (supabase.table("etf_price_history").select("date")
-                       .eq("ticker", tk).range(start, start + 999).execute())
-                esistenti.update(r['date'] for r in res.data)
+                res = (supabase.table("etf_price_history").select("ticker,date")
+                       .in_("ticker", tickers).range(start, start + 999).execute())
+                esistenti.update((r['ticker'], r['date']) for r in res.data)
                 if len(res.data) < 1000:
                     break
                 start += 1000
-            mask = (history_df['ticker'] == tk) & pd.to_datetime(history_df['date']).dt.strftime("%Y-%m-%d").isin(esistenti)
-            history_df = history_df[~mask]
+        chiavi = list(zip(history_df['ticker'],
+                          pd.to_datetime(history_df['date']).dt.strftime("%Y-%m-%d")))
+        gia_presenti = pd.Series([k in esistenti for k in chiavi], index=history_df.index)
+        history_df = history_df[~gia_presenti]
 
         batch_data = []
         for _, row in history_df.iterrows():
@@ -1289,3 +1354,32 @@ def delete_movimento(movimento_id):
             f"Errore durante l'eliminazione del movimento id={movimento_id}: {e}"
         )
         return None
+
+
+# ---------------------------------------------------------------------------
+# Registro cache: letture memorizzate, scritture che invalidano la cache.
+# (Tenuto in fondo al file cosi' tutte le funzioni sono gia' definite.)
+# ---------------------------------------------------------------------------
+_READ_FUNCTIONS = (
+    "get_portfolio_kpi_etf", "get_rendimento_annuo", "get_bond_coupons",
+    "get_portfolio_overview", "get_bond_summary", "get_rendimento_mensile",
+    "get_rendimento_cumulato", "get_etf_list", "get_etf_transaction_updated",
+    "get_top_3_etf", "get_bottom_3_etf", "get_distribuzione_etf",
+    "get_distribuzione_settore", "get_distribuzione_valuta_mercato",
+    "get_distribuzione_area_geografica", "get_etf_history",
+    "get_etf_correlations", "get_prezzo_medio_acquisto", "get_asset_allocation",
+    "get_bond_transactions", "get_conti", "get_categorie", "get_sotto_categorie",
+    "get_mapping_esercente", "get_movimenti",
+)
+_WRITE_FUNCTIONS = (
+    "insert_directa_transaction", "insert_holdings", "insert_bond_coupons",
+    "insert_etf_correlation", "insert_update_etf_price", "insert_etf_history",
+    "insert_update_etf_transaction", "insert_transaction", "upsert_conto",
+    "get_or_create_conto", "upsert_categoria", "upsert_sotto_categoria",
+    "insert_trasferimento", "upsert_mapping_esercente", "upsert_movimenti",
+    "update_movimento", "delete_movimento",
+)
+for _name in _READ_FUNCTIONS:
+    globals()[_name] = _cached_read(globals()[_name])
+for _name in _WRITE_FUNCTIONS:
+    globals()[_name] = _invalidates_cache(globals()[_name])
