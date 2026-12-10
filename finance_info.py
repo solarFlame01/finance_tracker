@@ -115,54 +115,22 @@ def get_all_etf_history(ticker: str, interval: str = "1d") -> pd.DataFrame:
 
 def calculate_CAGR():
     """
-    Calcola il CAGR del portafoglio con calcolo corretto degli anni.
+    Rendimento annuo del portafoglio ETF (%), calcolato come XIRR.
+
+    La vecchia formula (Market Value / Costo)^(1/anni) trattava tutto il
+    capitale come investito il primo giorno: per un PAC sottostima molto il
+    rendimento. Ora delega al modulo `performance` (stessi dati e prezzi
+    deduplicati usati da Metriche e Proiezioni).
     """
-    print("🚀 Inizio calcolo CAGR...")
-    
-    import pandas as pd
-    from datetime import datetime
-    
-    df_transaction = pd.DataFrame(st.session_state.etf_transactions)
-    
-    # Controlli di validità
-    if df_transaction.empty or 'Costo' not in df_transaction.columns:
+    import performance as perf
+    from database import get_etf_history
+
+    transazioni = st.session_state.get('etf_transactions', [])
+    storico = perf.storico_portafoglio_etf(transazioni, get_etf_history())
+    if storico.empty:
         return None
-    
-    costo_totale = df_transaction['Costo'].sum()
-    market_value_totale = df_transaction['Market Value'].sum()
-    
-    if costo_totale == 0 or market_value_totale == 0:
-        return None
-    
-    # ✅ CORRETTO: Calcola i giorni effettivi tra prima e ultima transazione
-    df_transaction['Data acquisto'] = pd.to_datetime(df_transaction['Data acquisto'], errors='coerce')
-    
-    data_inizio = df_transaction['Data acquisto'].min()
-    data_fine = df_transaction['Data acquisto'].max()
-    
-    giorni_passati = (data_fine - data_inizio).days
-    
-    # Se tutte le transazioni sono nello stesso giorno, usa almeno 1 anno
-    if giorni_passati == 0:
-        totale_anni = 1
-    else:
-        totale_anni = giorni_passati / 365.25  # ✅ Usa 365.25 per anni bisestili
-    
-    # CAGR formula corretta
-    value_ratio = market_value_totale / costo_totale
-    cagr = (value_ratio ** (1 / totale_anni)) - 1
-    
-    print(f"📊 Dettagli calcolo:")
-    print(f"   Data inizio: {data_inizio.date()}")
-    print(f"   Data fine: {data_fine.date()}")
-    print(f"   Giorni passati: {giorni_passati}")
-    print(f"   Anni: {totale_anni:.2f}")
-    print(f"   Costo totale: {costo_totale:.2f}€")
-    print(f"   Market value: {market_value_totale:.2f}€")
-    print(f"   Value ratio: {value_ratio:.4f}")
-    print(f"   CAGR: {cagr:.4f} ({cagr*100:.2f}%)")
-    
-    return cagr * 100
+    return perf.xirr(perf.flussi_reali(transazioni),
+                     float(storico['valore'].iloc[-1]), storico['data'].iloc[-1])
 
 def get_etf_price(ticker):
     """

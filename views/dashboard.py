@@ -234,10 +234,17 @@ def render_dashboard():
                 "ultima_operazione": st.column_config.TextColumn("Ultima Operazione")
             })
             
-            # Tabella principale con stile
+            # Tabella principale con stile: solo gli ACQUISTI degli ETF ancora
+            # posseduti (le posizioni chiuse sono riepilogate piu' sotto).
+            import performance as perf
             st.markdown("<div class='section-title'>📍 Posizioni Attuali</div>", unsafe_allow_html=True)
-            df_transaction_display = df_transaction.drop(
-                columns=[col for col in ["id", "created_at", "updated_at"] if col in df_transaction.columns], 
+            df_aperte = perf.solo_acquisti(st.session_state.etf_transactions)
+            tickers_aperti = perf.ticker_aperti(st.session_state.etf_transactions)
+            if not df_aperte.empty:
+                df_aperte = df_aperte[df_aperte['Ticker'].isin(tickers_aperti)]
+            df_transaction_display = df_aperte.drop(
+                columns=[col for col in ["id", "created_at", "updated_at", "Tipo operazione"]
+                         if col in df_aperte.columns],
                 errors='ignore'
             )
             
@@ -259,6 +266,28 @@ def render_dashboard():
                 st.dataframe(styled_df, width="stretch", height=400)
             else:
                 st.dataframe(df_transaction_display, width="stretch", height=400)
+
+            # Vendite ETF: plusvalenze/minusvalenze realizzate (costo medio)
+            df_vendite = perf.vendite_realizzate(st.session_state.etf_transactions)
+            if not df_vendite.empty:
+                st.markdown("<div class='section-title'>💸 Vendite ETF (plus/minusvalenze realizzate)</div>",
+                            unsafe_allow_html=True)
+                tot = float(df_vendite['Plus/Minus €'].sum())
+                st.metric("Totale realizzato (lordo tasse)", f"€ {tot:,.2f}")
+                st.dataframe(
+                    df_vendite, width="stretch", hide_index=True,
+                    column_config={
+                        "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
+                        "Quantità": st.column_config.NumberColumn(format="%.0f"),
+                        "Incasso €": st.column_config.NumberColumn(format="€ %.2f"),
+                        "Costo medio €": st.column_config.NumberColumn(format="€ %.4f"),
+                        "Costo quote vendute €": st.column_config.NumberColumn(format="€ %.2f"),
+                        "Plus/Minus €": st.column_config.NumberColumn(format="€ %.2f"),
+                        "Plus/Minus %": st.column_config.NumberColumn(format="%.2f%%"),
+                    },
+                )
+                st.caption("Costo calcolato col metodo del costo medio ponderato degli acquisti "
+                           "precedenti alla vendita. Importi al lordo della ritenuta sulle plusvalenze.")
 
         
         # ===== TAB 2: ANALISI =====

@@ -33,301 +33,172 @@ def render_metriche():
                             st.text(error)
                 st.rerun()
     
-    # RIGA 1: CAGR e Sharpe Ratio side by side
-    from finance_info import calculate_CAGR
+    # ------------------------------------------------------------------
+    # Rendimento, volatilita' e Sharpe del portafoglio ETF
+    # ------------------------------------------------------------------
+    # Tutte le metriche partono dagli stessi dati (transazioni + storico
+    # prezzi deduplicato) del modulo `performance`, cosi' sono coerenti con
+    # Proiezioni future e Rendimento annuo.
     from database import get_etf_history
-    
-    cagr = calculate_CAGR()
-    
-    # Sezione Sharpe Ratio con controllo del risk-free rate
+    import performance as perf
+
+    transazioni = st.session_state.get('etf_transactions', [])
+    storico_prezzi = get_etf_history()
+    df_storico = perf.storico_portafoglio_etf(transazioni, storico_prezzi)
+    rendimenti = perf.rendimenti_giornalieri(transazioni, storico_prezzi)
+    flussi = perf.flussi_reali(transazioni)
+
     with st.sidebar:
         st.subheader("⚙️ Impostazioni Sharpe Ratio")
         risk_free_rate = st.slider(
             "Rendimento Risk-Free (Bond 10Y)",
-            min_value=0.0,
-            max_value=10.0,
-            value=3.5,  # Valore attuale medio (Italia/USA)
-            step=0.1,
+            min_value=0.0, max_value=10.0, value=3.5, step=0.1,
             help="Tasso di rendimento privo di rischio. Per l'Italia: ~3.51%, Per USA: ~4.17%"
         )
-    
-    # Funzione per calcolare la volatilità allineata al periodo di investimento
-    def calculate_portfolio_volatility_aligned():
-        """
-        Calcola la volatilità del portafoglio allineata al periodo di investimento effettivo.
-        
-        Usa solo i rendimenti giornalieri nel periodo tra la prima e l'ultima transazione,
-        garantendo coerenza con il calcolo del CAGR.
-        
-        Returns:
-            tuple: (volatilità annualizzata in %, volatilità giornaliera in %, 
-                    data_inizio, data_fine, giorni_trading)
-        """
-        try:
-            # 1. Determina il periodo di investimento dalle transazioni
-            df_transaction = pd.DataFrame(st.session_state.etf_transactions)
-            
-            if df_transaction.empty or 'Data acquisto' not in df_transaction.columns:
-                return None, None, None, None, None
-            
-            df_transaction['Data acquisto'] = pd.to_datetime(df_transaction['Data acquisto'], errors='coerce')
-            data_inizio_portafoglio = df_transaction['Data acquisto'].min()
-            data_fine_portafoglio = pd.Timestamp.now()
-            
-            # 2. Recupera lo storico degli ETF
-            all_history_df = pd.DataFrame(get_etf_history())
-            
-            if all_history_df.empty:
-                return None, None, None, None, None
-            
-            all_history_df['date'] = pd.to_datetime(all_history_df['date'])
-            
-            # 3. Ottieni i ticker degli ETF nel portafoglio
-            portfolio_tickers = df_transaction['Ticker'].unique()
-            
-            # 4. Filtra solo gli ETF del portafoglio e il periodo di investimento
-            portfolio_history = all_history_df[
-                (all_history_df['ticker'].isin(portfolio_tickers)) &
-                (all_history_df['date'] >= data_inizio_portafoglio) &
-                (all_history_df['date'] <= data_fine_portafoglio)
-            ].copy()
-            
-            if portfolio_history.empty:
-                return None, None, None, None, None
-            
-            portfolio_history = portfolio_history.sort_values('date')
-            
-            # 5. Calcola rendimenti giornalieri per ogni ETF nel periodo
-            daily_returns_list = []
-            
-            for ticker in portfolio_tickers:
-                ticker_data = portfolio_history[portfolio_history['ticker'] == ticker].copy()
-                
-                if len(ticker_data) < 2:
-                    continue
-                
-                ticker_data = ticker_data.sort_values('date')
-                ticker_data['daily_return'] = ticker_data['close'].pct_change()
-                
-                # Rimuovi NaN e aggiungi alla lista
-                returns = ticker_data['daily_return'].dropna()
-                daily_returns_list.extend(returns.values)
-            
-            if len(daily_returns_list) == 0:
-                return None, None, None, None, None
-            
-            # 6. Converti in array e rimuovi eventuali NaN residui
-            all_daily_returns = np.array(daily_returns_list)
-            all_daily_returns = all_daily_returns[~np.isnan(all_daily_returns)]
-            
-            if len(all_daily_returns) == 0:
-                return None, None, None, None, None
-            
-            # 7. Calcola volatilità
-            daily_volatility = np.std(all_daily_returns)
-            annual_volatility = daily_volatility * np.sqrt(252)
-            
-            # 8. Conta i giorni di trading effettivi
-            giorni_trading = len(portfolio_history['date'].unique())
-            
-            return (
-                annual_volatility * 100,  # Percentuale
-                daily_volatility * 100,   # Percentuale
-                data_inizio_portafoglio,
-                data_fine_portafoglio,
-                giorni_trading
-            )
-            
-        except Exception as e:
-            st.error(f"Errore nel calcolo della volatilità: {e}")
-            return None, None, None, None, None
-    
-    # Calcolo Sharpe Ratio allineato
-    def calculate_sharpe_ratio_aligned(risk_free_rate):
-        """
-        Calcola lo Sharpe Ratio usando volatilità allineata al periodo di investimento.
-        
-        Args:
-            risk_free_rate (float): Tasso risk-free annualizzato
-        
-        Returns:
-            float: Lo Sharpe Ratio annualizzato
-        """
-        try:
-            # Usa la volatilità allineata
-            annual_vol, _, _, _, _ = calculate_portfolio_volatility_aligned()
-            
-            if annual_vol is None or cagr is None:
-                return None
-            
-            # Converti volatilità da percentuale a decimale
-            annual_volatility = annual_vol / 100
-            portfolio_return = cagr / 100
-            
-            # Sharpe Ratio = (Rp - Rf) / σp
-            sharpe_ratio = (portfolio_return - (risk_free_rate / 100)) / annual_volatility if annual_volatility > 0 else 0
-            
-            return sharpe_ratio
-            
-        except Exception as e:
-            st.error(f"Errore nel calcolo dello Sharpe Ratio: {e}")
-            return None
-    
-    # Calcolo delle metriche
-    sharpe = calculate_sharpe_ratio_aligned(risk_free_rate)
-    annual_vol, daily_vol, data_inizio, data_fine, giorni_trading = calculate_portfolio_volatility_aligned()
-    
-    # Interpretazione dello Sharpe Ratio
-    def interpret_sharpe_ratio(sharpe):
-        if sharpe is None:
-            return "N/A", "normal"
-        elif sharpe < 1.0:
-            return "Sub-Par", "inverse"
-        elif sharpe < 2.0:
-            return "Accettabile", "normal"
-        elif sharpe < 3.0:
-            return "Buono", "off"
-        else:
-            return "Eccezionale", "off"
-    
-    # Interpretazione della volatilità
-    def interpret_volatility(vol):
-        if vol is None:
-            return "N/A", "normal"
-        elif vol < 12:
-            return "Bassa", "off"
-        elif vol < 18:
-            return "Moderata", "normal"
-        elif vol < 25:
-            return "Alta", "inverse"
-        else:
+
+    if df_storico.empty or rendimenti.empty or flussi.empty:
+        st.warning("Dati insufficienti per calcolare le metriche (servono transazioni e storico prezzi).")
+    else:
+        data_inizio = flussi.index.min()
+        data_ultimo_prezzo = rendimenti.index[-1]
+        valore_attuale = float(df_storico['valore'].iloc[-1])
+        versato = float(flussi.sum())
+
+        xirr = perf.xirr(flussi, valore_attuale, df_storico['data'].iloc[-1])
+        twr_ann = perf.twr_annualizzato(rendimenti, data_inizio)
+        twr_tot = perf.twr_cumulato(rendimenti)
+        daily_vol = float(rendimenti.std(ddof=1)) * 100
+        annual_vol = daily_vol * np.sqrt(perf.GIORNI_TRADING)
+        sharpe = ((twr_ann - risk_free_rate) / annual_vol) if (twr_ann is not None and annual_vol > 0) else None
+        giorni_trading = int(len(rendimenti))
+
+        def interpret_sharpe_ratio(s):
+            if s is None:
+                return "N/A", "off"
+            if s < 1.0:
+                return "Sub-Par", "inverse"
+            if s < 2.0:
+                return "Accettabile", "normal"
+            if s < 3.0:
+                return "Buono", "normal"
+            return "Eccezionale", "normal"
+
+        def interpret_volatility(v):
+            if v < 12:
+                return "Bassa", "normal"
+            if v < 18:
+                return "Moderata", "off"
+            if v < 25:
+                return "Alta", "inverse"
             return "Molto Alta", "inverse"
-    
-    interpretation_sharpe, delta_color_sharpe = interpret_sharpe_ratio(sharpe)
-    interpretation_vol, delta_color_vol = interpret_volatility(annual_vol)
-    
-    # Visualizza CAGR e Sharpe Ratio nella stessa riga
-    col_metrics1, col_metrics2 = st.columns(2)
-    
-    with col_metrics1:
-        st.metric("CAGR", f"{cagr:.2f}%")
-    
-    with col_metrics2:
-        if sharpe is not None:
+
+        interpretation_sharpe, delta_color_sharpe = interpret_sharpe_ratio(sharpe)
+        interpretation_vol, delta_color_vol = interpret_volatility(annual_vol)
+
+        st.caption(
+            f"Perimetro ETF · dal {data_inizio:%d/%m/%Y} al {data_ultimo_prezzo:%d/%m/%Y} "
+            f"(ultimo prezzo di chiusura disponibile) · valore €{valore_attuale:,.2f} "
+            f"su €{versato:,.2f} versati netti (acquisti − incassi da vendite)."
+        )
+
+        col_metrics1, col_metrics2, col_metrics3 = st.columns(3)
+        with col_metrics1:
             st.metric(
-                "Sharpe Ratio",
-                f"{sharpe:.3f}",
-                delta=interpretation_sharpe,
-                delta_color=delta_color_sharpe,
-                help=f"Rendimento aggiustato per il rischio (Risk-free: {risk_free_rate:.2f}%)\n\n"
+                "Rendimento annuo (XIRR)", f"{xirr:.2f}%" if xirr is not None else "N/A",
+                help="Rendimento ponderato per i flussi: tiene conto di quando hai versato "
+                     "ogni importo. È il rendimento effettivo dei TUOI soldi."
+            )
+        with col_metrics2:
+            st.metric(
+                "Rendimento annuo (TWR)", f"{twr_ann:.2f}%" if twr_ann is not None else "N/A",
+                delta=f"{twr_tot:+.2f}% cumulato" if twr_tot is not None else None,
+                delta_color="off",
+                help="Rendimento time-weighted: performance degli investimenti al netto "
+                     "dei versamenti (non dipende da quando e quanto versi). È il dato "
+                     "confrontabile con un ETF o un benchmark."
+            )
+        with col_metrics3:
+            st.metric(
+                "Sharpe Ratio", f"{sharpe:.3f}" if sharpe is not None else "N/A",
+                delta=interpretation_sharpe, delta_color=delta_color_sharpe,
+                help=f"(TWR annuo − risk-free) / volatilità annua. Risk-free: {risk_free_rate:.2f}%\n\n"
                      f"< 1.0: Sub-Par | 1.0-2.0: Accettabile | 2.0-3.0: Buono | > 3.0: Eccezionale"
             )
-        else:
-            st.metric("Sharpe Ratio", "N/A", help="Dati insufficienti per il calcolo")
-    
-    # RIGA 2: Volatilità del portafoglio
-    col_metrics3, col_metrics4 = st.columns(2)
-    
-    with col_metrics3:
-        if annual_vol is not None:
+
+        col_metrics4, col_metrics5 = st.columns(2)
+        with col_metrics4:
             st.metric(
-                "Volatilità Annualizzata",
-                f"{annual_vol:.2f}%",
-                delta=interpretation_vol,
-                delta_color=delta_color_vol,
-                help="Deviazione standard dei rendimenti annualizzati nel periodo di investimento\n\n"
-                     "< 12%: Bassa | 12-18%: Moderata | 18-25%: Alta | > 25%: Molto Alta\n\n"
-                     "Benchmark: S&P 500 ~15-20%, Portafogli diversificati ~12-18%"
+                "Volatilità Annualizzata", f"{annual_vol:.2f}%",
+                delta=interpretation_vol, delta_color=delta_color_vol,
+                help="Deviazione standard dei rendimenti giornalieri del PORTAFOGLIO × √252 "
+                     "(pesi reali e correlazioni tra ETF inclusi).\n\n"
+                     "< 12%: Bassa | 12-18%: Moderata | 18-25%: Alta | > 25%: Molto Alta"
             )
-        else:
-            st.metric("Volatilità Annualizzata", "N/A", help="Dati insufficienti per il calcolo")
-    
-    with col_metrics4:
-        if daily_vol is not None:
+        with col_metrics5:
             st.metric(
-                "Volatilità Giornaliera",
-                f"{daily_vol:.3f}%",
-                help="Deviazione standard dei rendimenti giornalieri nel periodo di investimento"
+                "Volatilità Giornaliera", f"{daily_vol:.3f}%",
+                help="Deviazione standard dei rendimenti giornalieri del portafoglio."
             )
-        else:
-            st.metric("Volatilità Giornaliera", "N/A", help="Dati insufficienti per il calcolo")
-    
-    # Spiegazione delle formule
-    with st.expander("📖 Formule e Interpretazioni"):
-        col_exp1, col_exp2 = st.columns(2)
-        
-        with col_exp1:
-            st.markdown("""
-            **Sharpe Ratio = (Rp - Rf) / σp**
-            
-            Dove:
-            - **Rp** = Rendimento del portafoglio (CAGR)
-            - **Rf** = Tasso risk-free (Bond 10 anni)
-            - **σp** = Volatilità del portafoglio
-            
-            **Interpretazione:**
-            - **< 1.0**: Sub-par
-            - **1.0 - 2.0**: Accettabile
-            - **2.0 - 3.0**: Buono
-            - **> 3.0**: Eccezionale
-            """)
-        
-        with col_exp2:
-            st.markdown("""
-            **Volatilità = σ × √252**
-            
-            Dove:
-            - **σ** = Deviazione standard rendimenti giornalieri
-            - **252** = Giorni di trading in un anno
-            
-            **Benchmark:**
-            - **Bond governativi**: 2-5%
-            - **S&P 500**: 15-20%
-            - **Portafogli diversificati**: 12-18%
-            - **Mercati emergenti**: 20-25%
-            - **Portafogli concentrati**: > 25%
-            """)
-        
-        # Analisi dettagliata se entrambi i valori sono disponibili
-        if annual_vol is not None and sharpe is not None and data_inizio is not None:
+
+        with st.expander("📖 Formule e Interpretazioni"):
+            col_exp1, col_exp2 = st.columns(2)
+            with col_exp1:
+                st.markdown("""
+                **Rendimento giornaliero del portafoglio (TWR)**
+
+                `r_t = Σ qᵢ(t−1)·Pᵢ(t) / Σ qᵢ(t−1)·Pᵢ(t−1) − 1`
+
+                Variazione di valore delle quote già possedute a inizio giornata:
+                i versamenti non gonfiano il rendimento.
+
+                **Sharpe Ratio = (TWR annuo − Rf) / σ annua**
+
+                - **< 1.0**: Sub-par · **1.0 - 2.0**: Accettabile
+                - **2.0 - 3.0**: Buono · **> 3.0**: Eccezionale
+                """)
+            with col_exp2:
+                st.markdown("""
+                **XIRR**: tasso annuo r per cui la somma dei versamenti capitalizzati,
+                `Σ fᵢ·(1+r)^(giorni/365.25)`, è uguale al valore attuale.
+
+                **Volatilità = σ(r_t) × √252**
+
+                **Benchmark:** Bond governativi 2-5% · S&P 500 15-20% ·
+                Portafogli diversificati 12-18% · Emergenti 20-25%
+                """)
+
             st.divider()
             st.markdown("### 🔍 Analisi Portafoglio")
-            
-            excess_return = cagr - risk_free_rate
-            giorni_totali = (data_fine - data_inizio).days
-            anni_investimento = giorni_totali / 365.25
-            
+            excess_return = (twr_ann - risk_free_rate) if twr_ann is not None else None
+            giorni_totali = (data_ultimo_prezzo - data_inizio).days
             col_detail1, col_detail2 = st.columns(2)
-            
             with col_detail1:
                 st.markdown(f"""
                 **Periodo di Investimento:**
-                - Data inizio: **{data_inizio.date()}**
-                - Data fine: **{data_fine.date()}**
+                - Data inizio: **{data_inizio:%d/%m/%Y}**
+                - Ultimo prezzo: **{data_ultimo_prezzo:%d/%m/%Y}**
                 - Giorni totali: **{giorni_totali}**
-                - Anni: **{anni_investimento:.2f}**
-                - Giorni di trading: **{giorni_trading}**
+                - Anni: **{giorni_totali / perf.GIORNI_ANNO:.2f}**
+                - Giorni di borsa: **{giorni_trading}**
                 """)
-            
             with col_detail2:
                 st.markdown(f"""
                 **Componenti Sharpe Ratio:**
-                - CAGR: **{cagr:.2f}%**
+                - TWR annuo: **{twr_ann:.2f}%**
                 - Risk-Free: **{risk_free_rate:.2f}%**
                 - Excess Return: **{excess_return:.2f}%**
                 - Volatilità: **{annual_vol:.2f}%**
                 - **Sharpe: {sharpe:.3f}**
-                """)
-            
-            # Suggerimenti basati sui valori
+                """ if sharpe is not None else "Sharpe non calcolabile.")
+
             if annual_vol > 20:
                 st.warning(f"⚠️ Volatilità alta ({annual_vol:.2f}%). Considera maggiore diversificazione.")
-            
-            if sharpe < 0.5 and excess_return > 0:
-                st.warning(f"⚠️ Sharpe basso ({sharpe:.3f}) nonostante rendimento positivo. Problema: volatilità eccessiva.")
-            elif sharpe >= 1.0:
-                st.success(f"✅ Sharpe {sharpe:.3f}: buon equilibrio rischio/rendimento.")
-    
+            if sharpe is not None:
+                if sharpe < 0.5 and excess_return > 0:
+                    st.warning(f"⚠️ Sharpe basso ({sharpe:.3f}) nonostante rendimento positivo: volatilità elevata.")
+                elif sharpe >= 1.0:
+                    st.success(f"✅ Sharpe {sharpe:.3f}: buon equilibrio rischio/rendimento.")
+
     # --- NUOVA SEZIONE: MATRICE DI CORRELAZIONE ---
     st.divider()
     st.subheader("🔗 Matrice di Correlazione ETF")

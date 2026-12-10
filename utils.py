@@ -54,6 +54,28 @@ def _to_iso(value):
             return None
 
 
+def _protocollo_str(value):
+    """Protocollo Directa come stringa intera stabile.
+
+    pandas legge la colonna come float (fillna(0) la rende numerica), quindi
+    str() produrrebbe '33949862.0' invece di '33949862': chiave diversa per
+    l'upsert su bond_coupons e quindi cedole duplicate a ogni ricaricamento.
+    Ritorna None se il protocollo e' assente o 0.
+    """
+    if value is None:
+        return None
+    try:
+        f = float(value)
+        if f != f or f == 0:  # NaN o 0 (valore di riempimento)
+            return None
+        if f.is_integer():
+            return str(int(f))
+    except (TypeError, ValueError):
+        pass
+    s = str(value).strip()
+    return s[:-2] if s.endswith(".0") else (s or None)
+
+
 def extract_bond_coupons(df):
     """Estrae le cedole obbligazionarie da un DataFrame di movimenti Directa.
 
@@ -107,13 +129,11 @@ def extract_bond_coupons(df):
         ritenuta = abs(float(r.get("importo_euro") or 0)) if r is not None else 0.0
         netto = round(lordo - ritenuta, 2)
 
-        protocollo_cedola = str(c.get("protocollo", "") or "").strip()
+        protocollo_cedola = _protocollo_str(c.get("protocollo"))
         if not protocollo_cedola:
             # Fallback: costruisci una chiave stabile se manca il protocollo
             protocollo_cedola = f"{isin}_{data_iso}_cedola"
-        protocollo_ritenuta = (
-            str(r.get("protocollo", "") or "").strip() if r is not None else None
-        )
+        protocollo_ritenuta = _protocollo_str(r.get("protocollo")) if r is not None else None
 
         records.append({
             "ticker": str(c.get("ticker", "") or "").strip(),

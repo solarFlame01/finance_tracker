@@ -174,7 +174,7 @@ if 'top_3_etf' not in st.session_state:
     from database import get_top_3_etf
     st.session_state.top_3_etf = get_top_3_etf()
 
-if 'portfolio_kpi_etf' not in st.session_state:
+if 'kpi_etf' not in st.session_state:
     from database import get_portfolio_kpi_etf
     st.session_state.kpi_etf = get_portfolio_kpi_etf()
 
@@ -201,10 +201,6 @@ if 'prezzo_medio_acquisto' not in st.session_state:
 if 'asset_allocation' not in st.session_state:
     from database import get_asset_allocation
     st.session_state.asset_allocation = get_asset_allocation()
-    
-if 'rendimento_cedole' not in st.session_state:
-    from database import get_rendimento_cedole
-    st.session_state.rendimento_cedole = get_rendimento_cedole()
     
 if 'bond_transactions' not in st.session_state:
     from database import get_bond_transactions

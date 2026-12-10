@@ -3,6 +3,7 @@ from supabase import create_client, Client
 import os
 from dotenv import load_dotenv
 import logging
+import datetime as _dt
 import pandas as pd
 import streamlit as st
 from utils import normalize_data
@@ -206,7 +207,7 @@ def get_rendimento_annuo():
 
     Usa la vista v_portafoglio_rendimento_annuo_twr, che calcola il rendimento
     annuale componendo i rendimenti mensili time-weighted (coerente con il
-    grafico Performance). In fallback usa la vecchia vista annuale.
+    grafico Performance).
 
     Ritorna:
         list: Lista di dizionari contenenti i dati di rendimento annuo
@@ -216,12 +217,7 @@ def get_rendimento_annuo():
         return response.data
     except Exception as e:
         logging.error(f"Errore durante il recupero del rendimento annuo (twr): {e}")
-        try:
-            response = supabase.table("v_portafoglio_rendimento_annuo").select("*").execute()
-            return response.data
-        except Exception as e2:
-            logging.error(f"Errore durante il recupero del rendimento annuo (fallback): {e2}")
-            return []
+        return []
     
 def insert_bond_coupons(coupons):
     """
@@ -580,19 +576,6 @@ def get_bond_transactions():
         logging.error(f"Errore durante il recupero delle transazioni obbligazionarie: {e}")
         return []   
      
-def get_rendimento_cedole():
-    """
-    Recupera il rendimento delle cedole dal database Supabase.
-    
-    Ritorna:
-        list: Lista di dizionari contenenti il rendimento delle cedole
-    """
-    try:
-        response = supabase.table("v_rendimento_cedole").select("*").execute()
-        return response.data
-    except Exception as e:
-        logging.error(f"Errore durante il recupero del rendimento delle cedole: {e}")
-
 def insert_update_etf_price(ticker, price):
     """
     Inserisce o aggiorna il prezzo di un ETF nella tabella "etf_prices".
@@ -628,6 +611,25 @@ def insert_etf_history(history_df):
         response: Risultato dell'operazione di insert
     """
     try:
+        # La PK della tabella e' (ticker, date, close): un upsert con un close
+        # diverso per una data gia' presente CREA un duplicato invece di
+        # aggiornarlo. Inserisco quindi solo date nuove per ciascun ticker e
+        # salto la giornata in corso (il close intraday non e' definitivo).
+        oggi = _dt.date.today()
+        history_df = history_df[pd.to_datetime(history_df['date']).dt.date < oggi]
+        for tk in history_df['ticker'].unique():
+            esistenti = set()
+            start = 0
+            while True:
+                res = (supabase.table("etf_price_history").select("date")
+                       .eq("ticker", tk).range(start, start + 999).execute())
+                esistenti.update(r['date'] for r in res.data)
+                if len(res.data) < 1000:
+                    break
+                start += 1000
+            mask = (history_df['ticker'] == tk) & pd.to_datetime(history_df['date']).dt.strftime("%Y-%m-%d").isin(esistenti)
+            history_df = history_df[~mask]
+
         batch_data = []
         for _, row in history_df.iterrows():
             data = {
@@ -644,7 +646,7 @@ def insert_etf_history(history_df):
             ).execute()
             return response
     except Exception as e:
-        logging.error(f"Errore durante l'inserimento dello storico")
+        logging.error(f"Errore durante l'inserimento dello storico: {e}")
         return None
 def insert_update_etf_transaction(nuova_transazione):
     """

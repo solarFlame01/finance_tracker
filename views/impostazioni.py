@@ -39,14 +39,18 @@ def render_impostazioni():
                     if duplicati_rimossi > 0:
                         st.warning(f"⚠️ Rimosse {duplicati_rimossi} righe duplicate")
 
-                    # Estrai le cedole obbligazionarie PRIMA di scartare le righe
-                    # non-acquisto in handle_sell_data.
+                    # Estrai le cedole obbligazionarie PRIMA di filtrare le righe
+                    # di compravendita.
                     from utils import extract_bond_coupons
                     from database import insert_bond_coupons, insert_directa_transaction
 
                     cedole = extract_bond_coupons(df_directa)
 
-                    df_directa, sell = handle_sell_data(df_directa)
+                    # Salvo acquisti E vendite come righe reali: posizioni,
+                    # costo medio e rendimenti li calcolano le viste dal
+                    # registro completo (prima le vendite venivano scaricate in
+                    # FIFO e scartate, e le posizioni chiuse sparivano).
+                    df_directa = filtra_compravendite(df_directa)
 
                     with st.spinner("⏳ Caricamento dati in corso..."):
                         insert_directa_transaction(df_directa.to_dict('records'))
@@ -180,47 +184,14 @@ def render_impostazioni():
                     st.success("✅ Tutti i dati sono stati resettati!")
                     st.rerun()
                     
-def handle_sell_data(df):
-    # 1) Ordino tutto per data (serve al FIFO)
-    df = df.sort_values("data_operazione")
+TIPI_COMPRAVENDITA = ("Acquisto", "Vendita")
 
-    # 2) Separo le vendite e rimuovo le righe di vendita dal df principale
-    df_vendite = df[df["tipo_operazione"] == "Vendita"].copy()
-    df_vendite["profitto"] = 0.0  # Inizializza colonna profitto
-    df = df[df["tipo_operazione"] == "Acquisto"].copy()
 
-    # 3) Per ogni vendita, scarico le quantita dagli acquisti dello stesso ticker in FIFO
-    for idx_vendita, vendita in df_vendite.iterrows():
-        ticker = vendita["ticker"]
-        da_vendere = vendita["quantita"]
-        prezzo_vendita = vendita["importo_euro"]
-        profitto_totale = 0.0
+def filtra_compravendite(df):
+    """Righe di acquisto e vendita titoli, ordinate per data, senza modifiche.
 
-        # solo acquisti dello stesso ticker, in ordine di data (già ordinato sopra)
-        mask = (df["ticker"] == ticker)
-        idx_acquisti = df[mask].index
-
-        for idx in idx_acquisti:
-            if da_vendere <= 0:
-                break
-
-            q_acq = df.at[idx, "quantita"]
-            prezzo_acq = df.at[idx, "importo_euro"]
-
-            if q_acq > da_vendere:
-                # consumo parzialmente questa riga di acquisto
-                profitto_parziale = (prezzo_vendita + prezzo_acq) * da_vendere # le vendite sono con il meno, quindi devo sommare
-                profitto_totale += profitto_parziale
-                df.at[idx, "quantita"] = q_acq - da_vendere
-                da_vendere = 0
-            else:
-                # consumo completamente questa riga di acquisto e la elimino
-                profitto_parziale = (prezzo_vendita + prezzo_acq) * q_acq # le vendite sono con il meno, quindi devo sommare
-                profitto_totale += profitto_parziale
-                da_vendere -= q_acq
-                df = df.drop(idx)
-        
-        # Aggiorna il profitto nella riga di vendita
-        df_vendite.at[idx_vendita, "profitto"] = profitto_totale
-    
-    return df, df_vendite
+    Le altre righe Directa (bonifici, bollo, cedole, ratei, ritenute) non
+    entrano nella tabella transaction: le cedole vanno in bond_coupons.
+    """
+    df = df[df["tipo_operazione"].isin(TIPI_COMPRAVENDITA)].copy()
+    return df.sort_values("data_operazione")
