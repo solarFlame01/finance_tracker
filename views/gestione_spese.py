@@ -10,6 +10,7 @@ I corpi dei singoli tab sono qui definiti come helper interni stub: le
 implementazioni dettagliate vengono aggiunte dai task 12.2-12.5.
 """
 
+from formato import fx as _fx, tabella
 import logging
 from datetime import date, datetime
 
@@ -680,7 +681,7 @@ def _valida_upload_pdf(file) -> str | None:
     if dimensione is not None and dimensione > _PDF_MAX_BYTES:
         mb = dimensione / (1024 * 1024)
         return (
-            f"File troppo grande ({mb:.1f} MB): la dimensione massima consentita "
+            f"File troppo grande ({_fx(mb, 1, migliaia=False)} MB): la dimensione massima consentita "
             "è 20 MB."
         )
     return None
@@ -878,7 +879,7 @@ def _tab_import_estratto_conto() -> None:
                 import pandas as pd
 
                 st.dataframe(
-                    pd.DataFrame(
+                    tabella(pd.DataFrame(
                         [
                             {
                                 "Data": r["data_movimento"],
@@ -890,7 +891,7 @@ def _tab_import_estratto_conto() -> None:
                             }
                             for r in transazioni_dict
                         ]
-                    ),
+                    ), {"Importo (€)": ",.2f"}),
                     hide_index=True,
                     use_container_width=True,
                 )
@@ -898,7 +899,7 @@ def _tab_import_estratto_conto() -> None:
                 for r in transazioni_dict:
                     st.write(
                         f"- {r['data_movimento']} · {r['descrizione']} · "
-                        f"{r['importo_eur']:.2f} € · {r['tipo_movimento']}"
+                        f"{_fx(r['importo_eur'], 2, migliaia=False)} € · {r['tipo_movimento']}"
                     )
 
         # Proposta delle coppie di Trasferimento (Req 7.4): richiede sia i
@@ -920,7 +921,7 @@ def _tab_import_estratto_conto() -> None:
                     st.write(
                         f"- {uscita.get('data_movimento')} · "
                         f"{uscita.get('conto')} → {entrata.get('conto')} · "
-                        f"{abs(float(entrata.get('importo_eur', 0))):.2f} €"
+                        f"{_fx(abs(float(entrata.get('importo_eur', 0))), 2, migliaia=False)} €"
                     )
 
         # Preparazione dei record per l'upsert idempotente (Req 5.3, 5.5):
@@ -997,7 +998,7 @@ def _tab_import_estratto_conto() -> None:
         c_nuovi, c_scartati, c_saldo = st.columns(3)
         c_nuovi.metric("Movimenti elaborati", n_nuovi)
         c_scartati.metric("Scartati", n_scartati)
-        c_saldo.metric(f"Saldo «{conto_sel}»", f"{saldo:,.2f} €")
+        c_saldo.metric(f"Saldo «{conto_sel}»", f"{_fx(saldo, 2)} €")
 
     except Exception as e:  # difensivo: non far crashare la UI (Req 9.5)
         logger.error(
@@ -1188,7 +1189,7 @@ def _registra_trasferimento(
 
     # Req 7.1 + 9.4: conferma dell'operazione.
     st.success(
-        f"✅ Trasferimento di {importo_val:,.2f} € registrato da "
+        f"✅ Trasferimento di {_fx(importo_val, 2)} € registrato da "
         f"«{conto_origine}» a «{conto_dest}» ({data_iso})."
     )
 
@@ -1233,7 +1234,7 @@ def _sezione_lato_mancante(conti: list, conto_id_by_nome: dict) -> None:
         )
 
         with st.expander(
-            f"{data_iso or '—'} · «{conto_nome}» · {abs(importo):,.2f} € · "
+            f"{data_iso or '—'} · «{conto_nome}» · {_fx(abs(importo), 2)} € · "
             f"lato {verso} (ID {mid})"
         ):
             altri_conti = [n for n in nomi_conti if n != conto_nome] or nomi_conti
@@ -1366,7 +1367,7 @@ def _completa_lato_mancante(
         return
 
     st.success(
-        f"✅ Lato mancante inserito: trasferimento di {importo_abs:,.2f} € tra "
+        f"✅ Lato mancante inserito: trasferimento di {_fx(importo_abs, 2)} € tra "
         f"«{origine_nome}» e «{dest_nome}» completato ({data_val})."
     )
     st.rerun()
@@ -1443,20 +1444,15 @@ def _tab_saldi() -> None:
             import pandas as pd
 
             st.dataframe(
-                pd.DataFrame(righe),
+                tabella(pd.DataFrame(righe), {"Saldo (€)": ",.2f"}),
                 hide_index=True,
                 use_container_width=True,
-                column_config={
-                    "Saldo (€)": st.column_config.NumberColumn(
-                        "Saldo (€)", format="%.2f"
-                    )
-                },
             )
         except Exception:  # fallback difensivo se pandas non è disponibile
             for r in righe:
-                st.write(f"- {r['Conto']}: {r['Saldo (€)']:,.2f} €")
+                st.write(f"- {r['Conto']}: {_fx(r['Saldo (€)'], 2)} €")
 
-        st.metric("Saldo complessivo", f"{saldo_totale:,.2f} €")
+        st.metric("Saldo complessivo", f"{_fx(saldo_totale, 2)} €")
 
     except Exception as e:  # difensivo: non far crashare la UI (Req 9.5)
         logger.error("Errore nel tab Saldi: %s", e, exc_info=True)

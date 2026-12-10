@@ -1,3 +1,4 @@
+from formato import fx as _fx, tabella
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -62,11 +63,11 @@ def render_storico_cedole():
     # KPI riepilogativi
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.metric("💶 Totale Netto", f"€ {tot_netto:,.2f}")
+        st.metric("💶 Totale Netto", f"€ {_fx(tot_netto, 2)}")
     with k2:
-        st.metric("Totale Lordo", f"€ {tot_lordo:,.2f}")
+        st.metric("Totale Lordo", f"€ {_fx(tot_lordo, 2)}")
     with k3:
-        st.metric("Ritenute", f"€ {tot_rit:,.2f}")
+        st.metric("Ritenute", f"€ {_fx(tot_rit, 2)}")
     with k4:
         st.metric("N° Cedole", f"{n_cedole}", delta=f"{n_titoli} titoli", delta_color="off")
 
@@ -79,7 +80,7 @@ def render_storico_cedole():
             x=per_anno["anno"].astype(int).astype(str),
             y=per_anno["importo_netto_eur"],
             marker=dict(color="#2ca02c"),
-            text=[f"€ {v:,.2f}" for v in per_anno["importo_netto_eur"]],
+            text=[f"€ {_fx(v, 2)}" for v in per_anno["importo_netto_eur"]],
             textposition="outside",
             hovertemplate="<b>%{x}</b><br>Netto: € %{y:,.2f}<extra></extra>",
         ))
@@ -97,16 +98,17 @@ def render_storico_cedole():
                         "importo_lordo_eur", "ritenuta_eur", "importo_netto_eur"]
             if c in df_show.columns]
     st.dataframe(
-        df_show[cols],
+        tabella(df_show[cols], {"importo_lordo_eur": "eur", "ritenuta_eur": "eur",
+                                "importo_netto_eur": "eur"}),
         hide_index=True,
         use_container_width=True,
         column_config={
             "data_operazione": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
             "ticker": st.column_config.TextColumn("Ticker"),
             "descrizione": st.column_config.TextColumn("Titolo"),
-            "importo_lordo_eur": st.column_config.NumberColumn("Lordo €", format="€ %.2f"),
-            "ritenuta_eur": st.column_config.NumberColumn("Ritenuta €", format="€ %.2f"),
-            "importo_netto_eur": st.column_config.NumberColumn("Netto €", format="€ %.2f"),
+            "importo_lordo_eur": st.column_config.NumberColumn("Lordo €"),
+            "ritenuta_eur": st.column_config.NumberColumn("Ritenuta €"),
+            "importo_netto_eur": st.column_config.NumberColumn("Netto €"),
         },
     )
 
@@ -135,26 +137,22 @@ def render_bond_tracker():
             "ticker": st.column_config.TextColumn("Ticker"),
             "isin": st.column_config.TextColumn("ISIN"),
             "descrizione": st.column_config.TextColumn("Descrizione"),
-            "importo_euro": st.column_config.NumberColumn(
-                "Importo (€)",
-                format="€ %.2f"
-            ),
-            "importo_divisa": st.column_config.NumberColumn(
-                "Importo Divisa",
-                format="%.2f"
-            ),
+            "importo_euro": st.column_config.NumberColumn("Importo (€)"),
+            "importo_divisa": st.column_config.NumberColumn("Importo Divisa"),
             "divisa": st.column_config.TextColumn("Divisa"),
-            "quantita": st.column_config.NumberColumn(
-                "Quantità",
-                format="%.0f"
-            ),
+            "quantita": st.column_config.NumberColumn("Quantità"),
             "intermediario": st.column_config.TextColumn("Intermediario"),
             "protocollo": st.column_config.TextColumn("Protocollo"),
             "riferimento_ordine": st.column_config.TextColumn("Rif. Ordine")
         }
         
         st.dataframe(
-            df_transactions,
+            tabella(df_transactions, {
+                "importo_euro": "eur", "importo_divisa": ",.2f", "quantita": "int",
+                # identificativi: niente separatore delle migliaia
+                "id": lambda v: "" if v is None else str(v),
+                "protocollo": lambda v: "" if v is None else (str(int(v)) if float(v).is_integer() else str(v)),
+            }),
             column_config=column_config,
             hide_index=True,
             use_container_width=True

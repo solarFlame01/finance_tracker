@@ -1,3 +1,4 @@
+from formato import fx as _fx, tabella
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -52,7 +53,7 @@ def render_prossimo_pac():
 
     somma_target = edited_df['Target %'].sum()
     if abs(somma_target - 100.0) > 0.5:
-        st.warning(f"La somma delle percentuali target è {somma_target:.1f}%. Dovrebbe essere 100%.")
+        st.warning(f"La somma delle percentuali target è {_fx(somma_target, 1, migliaia=False)}%. Dovrebbe essere 100%.")
 
     if st.button("Calcola Allocazione", type="primary", use_container_width=True):
         if budget <= 0:
@@ -117,26 +118,23 @@ def render_prossimo_pac():
         # Riepilogo
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("Budget Totale", f"€{budget:,.2f}")
+            st.metric("Budget Totale", f"€{_fx(budget, 2)}")
         with col2:
-            st.metric("Budget Utilizzato", f"€{budget_utilizzato:,.2f}")
+            st.metric("Budget Utilizzato", f"€{_fx(budget_utilizzato, 2)}")
         with col3:
-            st.metric("Budget Residuo", f"€{budget_rimanente:,.2f}")
+            st.metric("Budget Residuo", f"€{_fx(budget_rimanente, 2)}")
 
         st.subheader("ETF da acquistare")
         if df_risultati.empty:
             st.info("Il budget non è sufficiente per acquistare nessuna quota intera.")
         else:
             st.dataframe(
-                df_risultati,
+                tabella(df_risultati, {
+                    'Costo (€)': ',.2f', 'Prezzo unitario (€)': ',.2f',
+                    '% Allocata': ',.1f', 'Target %': ',.1f',
+                }),
                 hide_index=True,
                 use_container_width=True,
-                column_config={
-                    'Costo (€)': st.column_config.NumberColumn(format="%.2f"),
-                    'Prezzo unitario (€)': st.column_config.NumberColumn(format="%.2f"),
-                    '% Allocata': st.column_config.NumberColumn(format="%.1f"),
-                    'Target %': st.column_config.NumberColumn(format="%.1f")
-                }
             )
 
             # Grafico comparativo

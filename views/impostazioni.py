@@ -1,3 +1,4 @@
+from formato import fx as _fx, tabella
 import streamlit as st
 import pandas as pd
 import os
@@ -65,9 +66,12 @@ def render_impostazioni():
                     if cedole:
                         tot_netto = sum(c["importo_netto_eur"] for c in cedole)
                         st.info(f"💶 Estratte {len(cedole)} cedole obbligazionarie "
-                                f"(netto totale € {tot_netto:,.2f}).")
+                                f"(netto totale € {_fx(tot_netto, 2)}).")
                     st.write("**Anteprima dati (prime 5 righe):**")
-                    st.dataframe(df_directa.head(), width='stretch')
+                    st.dataframe(tabella(df_directa.head(), {
+                        "protocollo": lambda v: "" if not v else str(int(v)),
+                        "quantita": ",.0f", "importo_euro": ",.2f", "importo_divisa": ",.2f",
+                    }), width='stretch')
                         
                 except Exception as e:
                     st.error(f"❌ Errore nel caricamento del file: {str(e)}")
@@ -98,7 +102,7 @@ def render_impostazioni():
                             
                     st.success(f"✅ File caricato: {uploaded_etf_details.name}")
                     st.write("**Anteprima dati:**")
-                    st.dataframe(df_details.head(), width='stretch')
+                    st.dataframe(tabella(df_details.head()), width='stretch')
                 except Exception as e:
                     st.error(f"❌ Errore nel caricamento del file: {str(e)}")
                     

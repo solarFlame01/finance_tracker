@@ -1,3 +1,4 @@
+from formato import tabella
 import streamlit as st
 from metrics import calculate_metrics
 import pandas as pd
@@ -66,7 +67,7 @@ def render_gestione_etf():
             
             if colonne_disponibili:
                 df_display = df_transazioni[colonne_disponibili]
-                st.dataframe(df_display, width='stretch', height=300)
+                st.dataframe(tabella(df_display, {'Prezzo di acquisto': ',.4f'}), width='stretch', height=300)
             
             # Pulsante per eliminare transazioni
             st.subheader("🗑️ Gestione Transazioni")

@@ -1,3 +1,4 @@
+from formato import fx as _fx
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -53,9 +54,9 @@ def render_simula_etf():
                 # Calcolo interesse composto
                 valore_finale = capitale * ((1 + rendimento_atteso/100) ** orizzonte)
                 
-                st.metric("Valore finale stimato", f"€{valore_finale:,.0f}")
-                st.metric("Rendimento totale", f"{(valore_finale/capitale - 1)*100:.1f}%")
-                st.metric("Rendimento medio annuo", f"{rendimento_atteso:.1f}%")
+                st.metric("Valore finale stimato", f"€{_fx(valore_finale, 0)}")
+                st.metric("Rendimento totale", f"{_fx((valore_finale/capitale - 1)*100, 1, migliaia=False)}%")
+                st.metric("Rendimento medio annuo", f"{_fx(rendimento_atteso, 1, migliaia=False)}%")
         
         # Grafico placeholder per simulazione
         st.subheader("📊 Andamento Simulato")

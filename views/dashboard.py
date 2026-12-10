@@ -1,3 +1,4 @@
+from formato import fx as _fx, tabella
 from views.bond_tracker import render_bond_tracker
 import streamlit as st
 from metrics import calculate_metrics
@@ -88,16 +89,16 @@ def render_riepilogo_portafoglio():
     st.markdown("<div class='section-title'>🌐 Portafoglio Complessivo</div>", unsafe_allow_html=True)
     c1, c2, c3, c4 = st.columns(4, gap="medium")
     with c1:
-        st.metric("💰 Valore Totale", f"€ {tot_valore:,.2f}",
-                  delta=f"€ {tot_guadagno:,.2f}" if tot_guadagno else None,
+        st.metric("💰 Valore Totale", f"€ {_fx(tot_valore, 2)}",
+                  delta=f"€ {_fx(tot_guadagno, 2)}" if tot_guadagno else None,
                   delta_color="normal" if tot_guadagno >= 0 else "inverse")
     with c2:
-        st.metric("💵 Totale Investito", f"€ {tot_investito:,.2f}")
+        st.metric("💵 Totale Investito", f"€ {_fx(tot_investito, 2)}")
     with c3:
         color = "🟢" if tot_guadagno >= 0 else "🔴"
-        st.metric(f"{color} Guadagno/Perdita", f"€ {tot_guadagno:,.2f}")
+        st.metric(f"{color} Guadagno/Perdita", f"€ {_fx(tot_guadagno, 2)}")
     with c4:
-        st.metric("📊 Rendimento %", f"{tot_rend:.2f}%")
+        st.metric("📊 Rendimento %", f"{_fx(tot_rend, 2, migliaia=False)}%")
 
     st.caption("ℹ️ Le obbligazioni sono valorizzate al costo di acquisto "
                "(nessun prezzo di mercato disponibile).")
@@ -115,14 +116,14 @@ def render_riepilogo_portafoglio():
         etf_rend = etf_row.get("rendimento_pct")
         e1, e2 = st.columns(2)
         with e1:
-            st.metric("Valore di Mercato", f"€ {etf_val:,.2f}",
-                      delta=f"€ {etf_gain:,.2f}" if etf_gain else None,
+            st.metric("Valore di Mercato", f"€ {_fx(etf_val, 2)}",
+                      delta=f"€ {_fx(etf_gain, 2)}" if etf_gain else None,
                       delta_color="normal" if etf_gain >= 0 else "inverse")
-            st.metric("Investito", f"€ {etf_inv:,.2f}")
+            st.metric("Investito", f"€ {_fx(etf_inv, 2)}")
         with e2:
-            st.metric("Rendimento", f"{float(etf_rend):.2f}%" if etf_rend is not None else "n/d")
+            st.metric("Rendimento", f"{_fx(float(etf_rend), 2, migliaia=False)}%" if etf_rend is not None else "n/d")
             color_etf = "🟢" if etf_gain >= 0 else "🔴"
-            st.metric(f"{color_etf} Guadagno/Perdita", f"€ {etf_gain:,.2f}")
+            st.metric(f"{color_etf} Guadagno/Perdita", f"€ {_fx(etf_gain, 2)}")
 
     with col_bond:
         st.markdown("<div class='subsection-title'>🏦 Obbligazioni</div>", unsafe_allow_html=True)
@@ -134,13 +135,13 @@ def render_riepilogo_portafoglio():
         ritenute = sum(float(b.get("ritenute_eur") or 0) for b in bond)
         b1, b2 = st.columns(2)
         with b1:
-            st.metric("Capitale Investito", f"€ {bond_inv:,.2f}")
+            st.metric("Capitale Investito", f"€ {_fx(bond_inv, 2)}")
             st.metric("Titoli", f"{n_bond}")
         with b2:
-            st.metric("Cedole Incassate (nette)", f"€ {cedole_incassate:,.2f}",
-                      help=f"Cedole realmente incassate (lordo € {cedole_lorde:,.2f} "
-                           f"− ritenute € {ritenute:,.2f}). Fonte: tabella bond_coupons.")
-            st.metric("Cedola Annua Attesa", f"€ {cedola_attesa:,.2f}",
+            st.metric("Cedole Incassate (nette)", f"€ {_fx(cedole_incassate, 2)}",
+                      help=f"Cedole realmente incassate (lordo € {_fx(cedole_lorde, 2)} "
+                           f"− ritenute € {_fx(ritenute, 2)}). Fonte: tabella bond_coupons.")
+            st.metric("Cedola Annua Attesa", f"€ {_fx(cedola_attesa, 2)}",
                       help="Stima su BTP a tasso fisso (nominale × tasso).")
 
         if bond:
@@ -151,16 +152,20 @@ def render_riepilogo_portafoglio():
                 "n_cedole_incassate",
             ] if c in df_b.columns]
             st.dataframe(
-                df_b[cols_show],
+                tabella(df_b[cols_show], {
+                    "capitale_investito_eur": "eur", "tasso_cedolare_pct": "pct",
+                    "cedola_annua_attesa_eur": "eur", "cedole_incassate_eur": "eur",
+                    "n_cedole_incassate": "int",
+                }),
                 hide_index=True,
                 use_container_width=True,
                 column_config={
                     "descrizione": st.column_config.TextColumn("Titolo"),
-                    "capitale_investito_eur": st.column_config.NumberColumn("Investito €", format="€ %.2f"),
-                    "tasso_cedolare_pct": st.column_config.NumberColumn("Cedola %", format="%.2f%%"),
-                    "cedola_annua_attesa_eur": st.column_config.NumberColumn("Cedola/anno €", format="€ %.2f"),
-                    "cedole_incassate_eur": st.column_config.NumberColumn("Incassate € (nette)", format="€ %.2f"),
-                    "n_cedole_incassate": st.column_config.NumberColumn("N° cedole", format="%d"),
+                    "capitale_investito_eur": st.column_config.NumberColumn("Investito €"),
+                    "tasso_cedolare_pct": st.column_config.NumberColumn("Cedola %"),
+                    "cedola_annua_attesa_eur": st.column_config.NumberColumn("Cedola/anno €"),
+                    "cedole_incassate_eur": st.column_config.NumberColumn("Incassate € (nette)"),
+                    "n_cedole_incassate": st.column_config.NumberColumn("N° cedole"),
                 },
             )
 
@@ -212,21 +217,16 @@ def render_dashboard():
                 return ''
             
             if 'diff_prezzo' in df_prezzo_medio_acquisto.columns:
-                df_prezzo_medio_acquisto_styled = (
-                    df_prezzo_medio_acquisto.style
-                    .map(color_crescita, subset=['diff_prezzo'])
-                    .format({
-                        'diff_prezzo': '{:.2f}',
-                        'costo_investito_eur': '{:.2f}',
-                        'prezzo_medio_acquisto': '{:.2f}',
-                        'price': '{:.2f}'
-                    })
+                df_prezzo_medio_acquisto_styled = tabella(
+                    df_prezzo_medio_acquisto.style.map(color_crescita, subset=['diff_prezzo']),
+                    {'diff_prezzo': ',.2f', 'costo_investito_eur': ',.2f',
+                     'prezzo_medio_acquisto': ',.2f', 'price': ',.2f', 'quantita': 'int'}
                 )
             st.dataframe(df_prezzo_medio_acquisto_styled, width="stretch", height=400, 
                          column_order=["ticker", "quantita", "costo_investito_eur", "prezzo_medio_acquisto", "price", "diff_prezzo", "ultima_operazione"],
             column_config={
                 "ticker": st.column_config.TextColumn("Ticker"),
-                "quantita": st.column_config.NumberColumn("Quantità", format="%.0f"),
+                "quantita": st.column_config.NumberColumn("Quantità"),
                 "costo_investito_eur": st.column_config.NumberColumn("Costo Investito €"),
                 "prezzo_medio_acquisto": st.column_config.NumberColumn("Prezzo Medio Acquisto €"),
                 "price": st.column_config.NumberColumn("Prezzo Corrente €"),
@@ -250,22 +250,15 @@ def render_dashboard():
             
             
             if 'Crescita %' in df_transaction_display.columns:
-                styled_df = (
-                    df_transaction_display.style
-                    .map(color_crescita, subset=['Crescita %'])
-                    .format({
-                        'Crescita %': '{:.2f}',
-                        'Prezzo di acquisto': '{:.2f}',
-                        'Prezzo corrente': '{:.2f}',
-                        'Costo': '{:.2f}',
-                        'Market Value': '{:.2f}',
-                        'Quantità': '{:.0f}'
-                    })
+                styled_df = tabella(
+                    df_transaction_display.style.map(color_crescita, subset=['Crescita %']),
+                    {'Crescita %': ',.2f', 'Prezzo di acquisto': ',.2f', 'Prezzo corrente': ',.2f',
+                     'Costo': ',.2f', 'Market Value': ',.2f', 'Quantità': 'int'}
                 )
 
                 st.dataframe(styled_df, width="stretch", height=400)
             else:
-                st.dataframe(df_transaction_display, width="stretch", height=400)
+                st.dataframe(tabella(df_transaction_display), width="stretch", height=400)
 
             # Vendite ETF: plusvalenze/minusvalenze realizzate (costo medio)
             df_vendite = perf.vendite_realizzate(st.session_state.etf_transactions)
@@ -273,17 +266,15 @@ def render_dashboard():
                 st.markdown("<div class='section-title'>💸 Vendite ETF (plus/minusvalenze realizzate)</div>",
                             unsafe_allow_html=True)
                 tot = float(df_vendite['Plus/Minus €'].sum())
-                st.metric("Totale realizzato (lordo tasse)", f"€ {tot:,.2f}")
+                st.metric("Totale realizzato (lordo tasse)", f"€ {_fx(tot, 2)}")
                 st.dataframe(
-                    df_vendite, width="stretch", hide_index=True,
+                    tabella(df_vendite, {
+                        "Quantità": "int", "Incasso €": "eur", "Costo medio €": "eur4",
+                        "Costo quote vendute €": "eur", "Plus/Minus €": "eur", "Plus/Minus %": "pct",
+                    }),
+                    width="stretch", hide_index=True,
                     column_config={
                         "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
-                        "Quantità": st.column_config.NumberColumn(format="%.0f"),
-                        "Incasso €": st.column_config.NumberColumn(format="€ %.2f"),
-                        "Costo medio €": st.column_config.NumberColumn(format="€ %.4f"),
-                        "Costo quote vendute €": st.column_config.NumberColumn(format="€ %.2f"),
-                        "Plus/Minus €": st.column_config.NumberColumn(format="€ %.2f"),
-                        "Plus/Minus %": st.column_config.NumberColumn(format="%.2f%%"),
                     },
                 )
                 st.caption("Costo calcolato col metodo del costo medio ponderato degli acquisti "
@@ -303,7 +294,7 @@ def render_dashboard():
                 with st.expander("🏆 Top 3 ETF (Migliori Performance)", expanded=True):
                     df_top_3_etf = pd.DataFrame(st.session_state.top_3_etf)
                     if not df_top_3_etf.empty:
-                        st.dataframe(df_top_3_etf, width="stretch")
+                        st.dataframe(tabella(df_top_3_etf, {"guadagno_pct": "pct"}), width="stretch")
                     else:
                         st.info("Nessun dato disponibile")
             
@@ -311,7 +302,7 @@ def render_dashboard():
                 with st.expander("📉 Bottom 3 ETF (Peggiori Performance)", expanded=True):
                     df_bottom_3_etf = pd.DataFrame(st.session_state.bottom_3_etf)
                     if not df_bottom_3_etf.empty:
-                        st.dataframe(df_bottom_3_etf, width="stretch")
+                        st.dataframe(tabella(df_bottom_3_etf, {"guadagno_pct": "pct"}), width="stretch")
                     else:
                         st.info("Nessun dato disponibile")
                         

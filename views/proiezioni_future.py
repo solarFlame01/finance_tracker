@@ -1,3 +1,4 @@
+from formato import fx as _fx, tabella
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -281,9 +282,9 @@ def render_proiezioni_future():
     st.markdown("**Base di calcolo del versamento ricorrente futuro** (solo PAC ETF)")
     opzioni_base = []
     if media_spalmata:
-        opzioni_base.append(f"Media spalmata su tutti i mesi · €{media_spalmata:,.0f}/mese")
+        opzioni_base.append(f"Media spalmata su tutti i mesi · €{_fx(media_spalmata, 0)}/mese")
     if pac_tipico:
-        opzioni_base.append(f"PAC tipico (mediana dei mesi con acquisti) · €{pac_tipico:,.0f}/mese")
+        opzioni_base.append(f"PAC tipico (mediana dei mesi con acquisti) · €{_fx(pac_tipico, 0)}/mese")
     opzioni_base.append("Personalizzato")
 
     scelta_base = st.radio(
@@ -314,14 +315,14 @@ def render_proiezioni_future():
         )
     with c2:
         st.metric(
-            "Valore attuale ETF", f"€{valore_oggi:,.0f}",
+            "Valore attuale ETF", f"€{_fx(valore_oggi, 0)}",
             help="Valore odierno del comparto ETF ricostruito dallo storico prezzi "
                  "(quote possedute × ultimo prezzo di chiusura disponibile)."
         )
     with c3:
         if ha_storico:
             st.metric(
-                "Versato netto ETF", f"€{flussi.sum():,.0f}",
+                "Versato netto ETF", f"€{_fx(flussi.sum(), 0)}",
                 help=(
                     f"Acquisti meno incassi da vendite. {stime['n_operazioni']} acquisti in "
                     f"{stime['mesi_storici']} mesi di calendario ({stime['mesi_con_acquisti']} "
@@ -332,7 +333,7 @@ def render_proiezioni_future():
             st.metric("Versato netto ETF", "n/d")
     with c4:
         st.metric(
-            "Rendimento reale (XIRR)", f"{xirr:.2f}%" if xirr is not None else "n/d",
+            "Rendimento reale (XIRR)", f"{_fx(xirr, 2, migliaia=False)}%" if xirr is not None else "n/d",
             help="Rendimento annuo ponderato per i flussi: tiene conto di quando hai "
                  "versato ogni importo (corretto per un PAC, a differenza del CAGR "
                  "calcolato sul solo rapporto valore/costo)."
@@ -374,7 +375,7 @@ def render_proiezioni_future():
             "Rendimento annuo atteso (%)",
             min_value=-5.0, max_value=15.0, value=RENDIMENTO_PRUDENTE_DEFAULT, step=0.5,
             help="Default prudente al 7%. "
-                 + (f"Il tuo rendimento reale finora (XIRR) è {xirr:.2f}%, ma viene da un "
+                 + (f"Il tuo rendimento reale finora (XIRR) è {_fx(xirr, 2, migliaia=False)}%, ma viene da un "
                     "periodo breve e favorevole: non è detto che si ripeta su 15 anni."
                     if xirr is not None else "")
         )
@@ -440,40 +441,40 @@ def render_proiezioni_future():
 
     m1, m2, m3, m4 = st.columns(4)
     with m1:
-        st.metric(f"Capitale finale ({rendimento_annuo:.1f}% dall'inizio)", f"€{capitale_finale:,.0f}",
+        st.metric(f"Capitale finale ({_fx(rendimento_annuo, 1, migliaia=False)}% dall'inizio)", f"€{_fx(capitale_finale, 0)}",
                   help="Se dal primo versamento avessi reso sempre il rendimento atteso.")
     with m2:
-        st.metric("Capitale finale partendo da oggi", f"€{fv_da_reale:,.0f}",
-                  delta=f"€{fv_da_reale - capitale_finale:,.0f} vs piano",
-                  help=f"Valore reale di oggi (€{valore_oggi:,.0f}) fatto crescere al "
-                       f"{rendimento_annuo:.1f}% con il PAC futuro.")
+        st.metric("Capitale finale partendo da oggi", f"€{_fx(fv_da_reale, 0)}",
+                  delta=f"€{_fx(fv_da_reale - capitale_finale, 0)} vs piano",
+                  help=f"Valore reale di oggi (€{_fx(valore_oggi, 0)}) fatto crescere al "
+                       f"{_fx(rendimento_annuo, 1, migliaia=False)}% con il PAC futuro.")
     with m3:
-        st.metric("Totale versato", f"€{versato_totale:,.0f}",
-                  help=f"Reale finora (€{flussi.sum():,.0f}) + PAC futuro. "
-                       f"Guadagno da rendimenti nel piano: €{guadagno_totale:,.0f}.")
+        st.metric("Totale versato", f"€{_fx(versato_totale, 0)}",
+                  help=f"Reale finora (€{_fx(flussi.sum(), 0)}) + PAC futuro. "
+                       f"Guadagno da rendimenti nel piano: €{_fx(guadagno_totale, 0)}.")
     with m4:
-        st.metric("Valore reale (netto inflazione)", f"€{capitale_reale:,.0f}",
-                  help=f"Capitale finale del piano a prezzi di oggi con inflazione al {inflazione:.1f}%.")
+        st.metric("Valore reale (netto inflazione)", f"€{_fx(capitale_reale, 0)}",
+                  help=f"Capitale finale del piano a prezzi di oggi con inflazione al {_fx(inflazione, 1, migliaia=False)}%.")
 
     st.caption(
-        f"Scenario ottimistico ({rendimento_annuo + spread_scenari:.1f}%): "
-        f"**€{df_ott['capitale'].iloc[-1]:,.0f}**  |  "
-        f"Scenario pessimistico ({rendimento_annuo - spread_scenari:.1f}%): "
-        f"**€{df_pess['capitale'].iloc[-1]:,.0f}**"
+        f"Scenario ottimistico ({_fx(rendimento_annuo + spread_scenari, 1, migliaia=False)}%): "
+        f"**€{_fx(df_ott['capitale'].iloc[-1], 0)}**  |  "
+        f"Scenario pessimistico ({_fx(rendimento_annuo - spread_scenari, 1, migliaia=False)}%): "
+        f"**€{_fx(df_pess['capitale'].iloc[-1], 0)}**"
     )
 
     # ---------------- Grafico scenari deterministici ----------------
     fig = go.Figure()
     fig.add_trace(go.Scatter(
-        x=df_ott['data'], y=df_ott['capitale'], name=f"Ottimistico ({rendimento_annuo + spread_scenari:.1f}%)",
+        x=df_ott['data'], y=df_ott['capitale'], name=f"Ottimistico ({_fx(rendimento_annuo + spread_scenari, 1, migliaia=False)}%)",
         line=dict(color='rgba(44,160,44,0.6)', width=1)
     ))
     fig.add_trace(go.Scatter(
-        x=df_pess['data'], y=df_pess['capitale'], name=f"Pessimistico ({rendimento_annuo - spread_scenari:.1f}%)",
+        x=df_pess['data'], y=df_pess['capitale'], name=f"Pessimistico ({_fx(rendimento_annuo - spread_scenari, 1, migliaia=False)}%)",
         line=dict(color='rgba(214,39,40,0.6)', width=1), fill='tonexty', fillcolor='rgba(31,119,180,0.08)'
     ))
     fig.add_trace(go.Scatter(
-        x=df_atteso['data'], y=df_atteso['capitale'], name=f"Atteso ({rendimento_annuo:.1f}%)",
+        x=df_atteso['data'], y=df_atteso['capitale'], name=f"Atteso ({_fx(rendimento_annuo, 1, migliaia=False)}%)",
         line=dict(color='#1f77b4', width=3)
     ))
     fig.add_trace(go.Scatter(
@@ -515,20 +516,20 @@ def render_proiezioni_future():
         att, ott, pess = a_oggi(df_atteso), a_oggi(df_ott), a_oggi(df_pess)
         r1, r2, r3, r4 = st.columns(4)
         with r1:
-            st.metric("Oggi: valore reale", f"€{valore_oggi:,.0f}",
+            st.metric("Oggi: valore reale", f"€{_fx(valore_oggi, 0)}",
                       help="Stessi versamenti reali di tutti gli scenari: la differenza è solo rendimento.")
         with r2:
-            st.metric(f"vs Atteso ({rendimento_annuo:.1f}%)", f"€{att:,.0f}",
-                      delta=f"€{valore_oggi - att:,.0f}")
+            st.metric(f"vs Atteso ({_fx(rendimento_annuo, 1, migliaia=False)}%)", f"€{_fx(att, 0)}",
+                      delta=f"€{_fx(valore_oggi - att, 0)}")
         with r3:
-            st.metric(f"vs Ottimistico ({rendimento_annuo + spread_scenari:.1f}%)", f"€{ott:,.0f}",
-                      delta=f"€{valore_oggi - ott:,.0f}")
+            st.metric(f"vs Ottimistico ({_fx(rendimento_annuo + spread_scenari, 1, migliaia=False)}%)", f"€{_fx(ott, 0)}",
+                      delta=f"€{_fx(valore_oggi - ott, 0)}")
         with r4:
-            st.metric(f"vs Pessimistico ({rendimento_annuo - spread_scenari:.1f}%)", f"€{pess:,.0f}",
-                      delta=f"€{valore_oggi - pess:,.0f}")
+            st.metric(f"vs Pessimistico ({_fx(rendimento_annuo - spread_scenari, 1, migliaia=False)}%)", f"€{_fx(pess, 0)}",
+                      delta=f"€{_fx(valore_oggi - pess, 0)}")
         if xirr is not None:
-            st.caption(f"Rendimento reale (XIRR) {xirr:.2f}% contro {rendimento_annuo:.1f}% atteso: "
-                       f"{xirr - rendimento_annuo:+.2f} punti percentuali annui.")
+            st.caption(f"Rendimento reale (XIRR) {_fx(xirr, 2, migliaia=False)}% contro {_fx(rendimento_annuo, 1, migliaia=False)}% atteso: "
+                       f"{_fx(xirr - rendimento_annuo, 2, migliaia=False, segno=True)} punti percentuali annui.")
 
     # ---------------- Monte Carlo ----------------
     st.divider()
@@ -573,18 +574,18 @@ def render_proiezioni_future():
 
         mc1, mc2, mc3 = st.columns(3)
         with mc1:
-            st.metric("Caso sfavorevole (5%)", f"€{np.percentile(finali, 5):,.0f}",
+            st.metric("Caso sfavorevole (5%)", f"€{_fx(np.percentile(finali, 5), 0)}",
                       help="Solo il 5% degli scenari finisce sotto questo valore.")
         with mc2:
-            st.metric("Caso mediano (50%)", f"€{np.percentile(finali, 50):,.0f}")
+            st.metric("Caso mediano (50%)", f"€{_fx(np.percentile(finali, 50), 0)}")
         with mc3:
-            st.metric("Caso favorevole (95%)", f"€{np.percentile(finali, 95):,.0f}",
+            st.metric("Caso favorevole (95%)", f"€{_fx(np.percentile(finali, 95), 0)}",
                       help="Solo il 5% degli scenari supera questo valore.")
 
     # ---------------- Pianificazione per obiettivo ----------------
     st.divider()
     st.subheader("🎯 Pianifica per un obiettivo")
-    st.caption(f"Parto dal valore reale di oggi (€{valore_oggi:,.0f}) e calcolo cosa serve "
+    st.caption(f"Parto dal valore reale di oggi (€{_fx(valore_oggi, 0)}) e calcolo cosa serve "
                f"per arrivare all'obiettivo entro {data_fine:%m/%Y}.")
 
     col_o1, col_o2 = st.columns(2)
@@ -606,20 +607,20 @@ def render_proiezioni_future():
             st.error("Nessun versamento futuro nell'orizzonte scelto: allunga l'orizzonte.")
         elif pmt == 0.0:
             st.success(
-                f"🎉 Con il valore attuale e un rendimento del {rendimento_annuo:.1f}% "
+                f"🎉 Con il valore attuale e un rendimento del {_fx(rendimento_annuo, 1, migliaia=False)}% "
                 f"raggiungi l'obiettivo senza versamenti aggiuntivi."
             )
         else:
             delta = pmt - versamento_mensile
             st.success(
-                f"Per raggiungere **€{obiettivo:,.0f}** entro **{data_fine:%m/%Y}** "
-                f"(rendimento {rendimento_annuo:.1f}%) devi versare **€{pmt:,.0f}/mese** "
+                f"Per raggiungere **€{_fx(obiettivo, 0)}** entro **{data_fine:%m/%Y}** "
+                f"(rendimento {_fx(rendimento_annuo, 1, migliaia=False)}%) devi versare **€{_fx(pmt, 0)}/mese** "
                 f"per {len(date_pac)} mesi."
             )
             if delta > 0:
-                st.info(f"➕ Sono **€{delta:,.0f}/mese in più** rispetto al versamento impostato (€{versamento_mensile:,.0f}).")
+                st.info(f"➕ Sono **€{_fx(delta, 0)}/mese in più** rispetto al versamento impostato (€{_fx(versamento_mensile, 0)}).")
             else:
-                st.info(f"✅ È **€{abs(delta):,.0f}/mese in meno** rispetto al versamento impostato: hai margine.")
+                st.info(f"✅ È **€{_fx(abs(delta), 0)}/mese in meno** rispetto al versamento impostato: hai margine.")
     else:
         r = _rendimento_per_obiettivo(valore_oggi, oggi, date_pac, versamento_mensile, obiettivo, data_fine)
         if r is None:
@@ -629,12 +630,12 @@ def render_proiezioni_future():
             )
         else:
             st.success(
-                f"Per raggiungere **€{obiettivo:,.0f}** entro **{data_fine:%m/%Y}** versando "
-                f"**€{versamento_mensile:,.0f}/mese** serve un rendimento annuo del **{r:.2f}%**."
+                f"Per raggiungere **€{_fx(obiettivo, 0)}** entro **{data_fine:%m/%Y}** versando "
+                f"**€{_fx(versamento_mensile, 0)}/mese** serve un rendimento annuo del **{_fx(r, 2, migliaia=False)}%**."
             )
             if r > rendimento_annuo + 2:
                 st.warning(
-                    f"⚠️ È {r - rendimento_annuo:.1f} punti sopra il tuo rendimento atteso ({rendimento_annuo:.1f}%): "
+                    f"⚠️ È {_fx(r - rendimento_annuo, 1, migliaia=False)} punti sopra il tuo rendimento atteso ({_fx(rendimento_annuo, 1, migliaia=False)}%): "
                     "obiettivo ambizioso, valuta più rischio o più versamenti."
                 )
             elif r < rendimento_annuo:
@@ -654,9 +655,9 @@ def render_proiezioni_future():
                           'Reale (€)': reale, 'Versato (€)': riga['versato_cumulato'],
                           'Guadagno (€)': riga['guadagno']})
         st.dataframe(
-            pd.DataFrame(righe), hide_index=True, use_container_width=True,
-            column_config={c: st.column_config.NumberColumn(format="%.0f")
-                           for c in ['Capitale (€)', 'Reale (€)', 'Versato (€)', 'Guadagno (€)']}
+            tabella(pd.DataFrame(righe), {c: ",.0f" for c in
+                                          ['Capitale (€)', 'Reale (€)', 'Versato (€)', 'Guadagno (€)']}),
+            hide_index=True, use_container_width=True,
         )
 
     st.caption(

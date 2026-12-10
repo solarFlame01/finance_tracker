@@ -1,3 +1,4 @@
+from formato import fx as _fx
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -206,11 +207,11 @@ def render_rendimento_annuo():
 
     k1, k2, k3 = st.columns(3)
     with k1:
-        st.metric(f"📆 {mese_label}", f"{rend_mese:+.2f}%")
+        st.metric(f"📆 {mese_label}", f"{_fx(rend_mese, 2, migliaia=False, segno=True)}%")
     with k2:
-        st.metric(f"🗓️ Dall'inizio dell'anno {anno_sel}", f"{rend_ytd:+.2f}%")
+        st.metric(f"🗓️ Dall'inizio dell'anno {anno_sel}", f"{_fx(rend_ytd, 2, migliaia=False, segno=True)}%")
     with k3:
-        st.metric(f"🚀 Sin dalla nascita {inception_label}", f"{rend_inception:+.2f}%")
+        st.metric(f"🚀 Sin dalla nascita {inception_label}", f"{_fx(rend_inception, 2, migliaia=False, segno=True)}%")
 
     st.divider()
 
@@ -248,7 +249,7 @@ def render_rendimento_annuo():
                     x=dfa["anno"].astype(int).astype(str),
                     y=dfa["rendimento_annuo_pct"],
                     marker=dict(color=colori),
-                    text=[f"{v:.2f}%" for v in dfa["rendimento_annuo_pct"].fillna(0)],
+                    text=[f"{_fx(v, 2, migliaia=False)}%" for v in dfa["rendimento_annuo_pct"].fillna(0)],
                     textposition="outside",
                     hovertemplate="<b>%{x}</b><br>%{y:.2f}%<extra></extra>",
                 ))
@@ -290,10 +291,10 @@ def render_rendimento_annuo():
     tab = df_anno.sort_values("mese").copy()
     tab_display = pd.DataFrame({
         "Mese": tab["mese"].map(lambda m: MESI_IT_FULL[int(m)].capitalize()),
-        "Valore fine mese": tab["valore_fine_mese_eur"].map(lambda v: f"€ {v:,.2f}"),
-        "Versato nel mese": tab["flusso_netto_eur"].map(lambda v: f"€ {v:,.2f}"),
-        "Rend. mensile": tab["rendimento_mensile_pct"].map(lambda v: f"{v:+.2f}%"),
-        "Cumulato YTD": tab["rendimento_cumulato_ytd_pct"].map(lambda v: f"{v:+.2f}%"),
+        "Valore fine mese": tab["valore_fine_mese_eur"].map(lambda v: f"€ {_fx(v, 2)}"),
+        "Versato nel mese": tab["flusso_netto_eur"].map(lambda v: f"€ {_fx(v, 2)}"),
+        "Rend. mensile": tab["rendimento_mensile_pct"].map(lambda v: f"{_fx(v, 2, migliaia=False, segno=True)}%"),
+        "Cumulato YTD": tab["rendimento_cumulato_ytd_pct"].map(lambda v: f"{_fx(v, 2, migliaia=False, segno=True)}%"),
     })
     st.dataframe(tab_display, use_container_width=True, hide_index=True)
 

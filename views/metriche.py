@@ -1,3 +1,4 @@
+from formato import fx as _fx
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
@@ -97,21 +98,21 @@ def render_metriche():
 
         st.caption(
             f"Perimetro ETF · dal {data_inizio:%d/%m/%Y} al {data_ultimo_prezzo:%d/%m/%Y} "
-            f"(ultimo prezzo di chiusura disponibile) · valore €{valore_attuale:,.2f} "
-            f"su €{versato:,.2f} versati netti (acquisti − incassi da vendite)."
+            f"(ultimo prezzo di chiusura disponibile) · valore €{_fx(valore_attuale, 2)} "
+            f"su €{_fx(versato, 2)} versati netti (acquisti − incassi da vendite)."
         )
 
         col_metrics1, col_metrics2, col_metrics3 = st.columns(3)
         with col_metrics1:
             st.metric(
-                "Rendimento annuo (XIRR)", f"{xirr:.2f}%" if xirr is not None else "N/A",
+                "Rendimento annuo (XIRR)", f"{_fx(xirr, 2, migliaia=False)}%" if xirr is not None else "N/A",
                 help="Rendimento ponderato per i flussi: tiene conto di quando hai versato "
                      "ogni importo. È il rendimento effettivo dei TUOI soldi."
             )
         with col_metrics2:
             st.metric(
-                "Rendimento annuo (TWR)", f"{twr_ann:.2f}%" if twr_ann is not None else "N/A",
-                delta=f"{twr_tot:+.2f}% cumulato" if twr_tot is not None else None,
+                "Rendimento annuo (TWR)", f"{_fx(twr_ann, 2, migliaia=False)}%" if twr_ann is not None else "N/A",
+                delta=f"{_fx(twr_tot, 2, migliaia=False, segno=True)}% cumulato" if twr_tot is not None else None,
                 delta_color="off",
                 help="Rendimento time-weighted: performance degli investimenti al netto "
                      "dei versamenti (non dipende da quando e quanto versi). È il dato "
@@ -119,16 +120,16 @@ def render_metriche():
             )
         with col_metrics3:
             st.metric(
-                "Sharpe Ratio", f"{sharpe:.3f}" if sharpe is not None else "N/A",
+                "Sharpe Ratio", f"{_fx(sharpe, 3, migliaia=False)}" if sharpe is not None else "N/A",
                 delta=interpretation_sharpe, delta_color=delta_color_sharpe,
-                help=f"(TWR annuo − risk-free) / volatilità annua. Risk-free: {risk_free_rate:.2f}%\n\n"
+                help=f"(TWR annuo − risk-free) / volatilità annua. Risk-free: {_fx(risk_free_rate, 2, migliaia=False)}%\n\n"
                      f"< 1.0: Sub-Par | 1.0-2.0: Accettabile | 2.0-3.0: Buono | > 3.0: Eccezionale"
             )
 
         col_metrics4, col_metrics5 = st.columns(2)
         with col_metrics4:
             st.metric(
-                "Volatilità Annualizzata", f"{annual_vol:.2f}%",
+                "Volatilità Annualizzata", f"{_fx(annual_vol, 2, migliaia=False)}%",
                 delta=interpretation_vol, delta_color=delta_color_vol,
                 help="Deviazione standard dei rendimenti giornalieri del PORTAFOGLIO × √252 "
                      "(pesi reali e correlazioni tra ETF inclusi).\n\n"
@@ -136,7 +137,7 @@ def render_metriche():
             )
         with col_metrics5:
             st.metric(
-                "Volatilità Giornaliera", f"{daily_vol:.3f}%",
+                "Volatilità Giornaliera", f"{_fx(daily_vol, 3, migliaia=False)}%",
                 help="Deviazione standard dei rendimenti giornalieri del portafoglio."
             )
 
@@ -178,26 +179,26 @@ def render_metriche():
                 - Data inizio: **{data_inizio:%d/%m/%Y}**
                 - Ultimo prezzo: **{data_ultimo_prezzo:%d/%m/%Y}**
                 - Giorni totali: **{giorni_totali}**
-                - Anni: **{giorni_totali / perf.GIORNI_ANNO:.2f}**
+                - Anni: **{_fx(giorni_totali / perf.GIORNI_ANNO, 2, migliaia=False)}**
                 - Giorni di borsa: **{giorni_trading}**
                 """)
             with col_detail2:
                 st.markdown(f"""
                 **Componenti Sharpe Ratio:**
-                - TWR annuo: **{twr_ann:.2f}%**
-                - Risk-Free: **{risk_free_rate:.2f}%**
-                - Excess Return: **{excess_return:.2f}%**
-                - Volatilità: **{annual_vol:.2f}%**
-                - **Sharpe: {sharpe:.3f}**
+                - TWR annuo: **{_fx(twr_ann, 2, migliaia=False)}%**
+                - Risk-Free: **{_fx(risk_free_rate, 2, migliaia=False)}%**
+                - Excess Return: **{_fx(excess_return, 2, migliaia=False)}%**
+                - Volatilità: **{_fx(annual_vol, 2, migliaia=False)}%**
+                - **Sharpe: {_fx(sharpe, 3, migliaia=False)}**
                 """ if sharpe is not None else "Sharpe non calcolabile.")
 
             if annual_vol > 20:
-                st.warning(f"⚠️ Volatilità alta ({annual_vol:.2f}%). Considera maggiore diversificazione.")
+                st.warning(f"⚠️ Volatilità alta ({_fx(annual_vol, 2, migliaia=False)}%). Considera maggiore diversificazione.")
             if sharpe is not None:
                 if sharpe < 0.5 and excess_return > 0:
-                    st.warning(f"⚠️ Sharpe basso ({sharpe:.3f}) nonostante rendimento positivo: volatilità elevata.")
+                    st.warning(f"⚠️ Sharpe basso ({_fx(sharpe, 3, migliaia=False)}) nonostante rendimento positivo: volatilità elevata.")
                 elif sharpe >= 1.0:
-                    st.success(f"✅ Sharpe {sharpe:.3f}: buon equilibrio rischio/rendimento.")
+                    st.success(f"✅ Sharpe {_fx(sharpe, 3, migliaia=False)}: buon equilibrio rischio/rendimento.")
 
     # --- NUOVA SEZIONE: MATRICE DI CORRELAZIONE ---
     st.divider()
@@ -255,30 +256,30 @@ def render_metriche():
                 col_stat1, col_stat2, col_stat3, col_stat4 = st.columns(4)
                 
                 with col_stat1:
-                    st.metric("Correlazione Media", f"{np.mean(correlations_values):.3f}")
+                    st.metric("Correlazione Media", f"{_fx(np.mean(correlations_values), 3, migliaia=False)}")
                 with col_stat2:
-                    st.metric("Correlazione Massima", f"{np.max(correlations_values):.3f}")
+                    st.metric("Correlazione Massima", f"{_fx(np.max(correlations_values), 3, migliaia=False)}")
                 with col_stat3:
-                    st.metric("Correlazione Minima", f"{np.min(correlations_values):.3f}")
+                    st.metric("Correlazione Minima", f"{_fx(np.min(correlations_values), 3, migliaia=False)}")
                 with col_stat4:
-                    st.metric("Deviazione Standard", f"{np.std(correlations_values):.3f}")
+                    st.metric("Deviazione Standard", f"{_fx(np.std(correlations_values), 3, migliaia=False)}")
                 
                 # SECONDA RIGA - Nuove metriche avanzate
                 col_stat5, col_stat6, col_stat7, col_stat8 = st.columns(4)
                 
                 with col_stat5:
                     median_corr = np.median(correlations_values)
-                    st.metric("Mediana Correlazione", f"{median_corr:.3f}",
+                    st.metric("Mediana Correlazione", f"{_fx(median_corr, 3, migliaia=False)}",
                              help="Più robusta agli outlier rispetto alla media")
                 
                 with col_stat6:
                     percentile_25 = np.percentile(correlations_values, 25)
-                    st.metric("Percentile 25°", f"{percentile_25:.3f}",
+                    st.metric("Percentile 25°", f"{_fx(percentile_25, 3, migliaia=False)}",
                              help="25% delle correlazioni sono inferiori a questo valore")
                 
                 with col_stat7:
                     percentile_75 = np.percentile(correlations_values, 75)
-                    st.metric("Percentile 75°", f"{percentile_75:.3f}",
+                    st.metric("Percentile 75°", f"{_fx(percentile_75, 3, migliaia=False)}",
                              help="75% delle correlazioni sono inferiori a questo valore")
                 
                 with col_stat8:
@@ -286,7 +287,7 @@ def render_metriche():
                     total_pairs = len(correlations_values)
                     high_corr_pct = (high_corr_count / total_pairs * 100) if total_pairs > 0 else 0
                     st.metric("Coppie Alta Correlazione", f"{high_corr_count}",
-                             delta=f"{high_corr_pct:.1f}% del totale",
+                             delta=f"{_fx(high_corr_pct, 1, migliaia=False)}% del totale",
                              delta_color="inverse",
                              help="Numero di coppie con correlazione > 0.7 (ridotta diversificazione)")
                 
@@ -317,8 +318,7 @@ def render_metriche():
                     zmid=0,
                     zmin=-1,
                     zmax=1,
-                    text=np.round(corr_matrix.values, 3),
-                    texttemplate='%{text}',
+                    texttemplate='%{z:.3f}',
                     textfont={"size": 10},
                     colorbar=dict(
                         title="Correlazione",
@@ -350,7 +350,7 @@ def render_metriche():
                     
                     for _, row in top_corr.iterrows():
                         st.text(f"{row['etf_symbol_1']} ↔ {row['etf_symbol_2']}")
-                        st.caption(f"Correlazione: {row['correlation_coefficient']:.4f} | Sample: {row['sample_size']}")
+                        st.caption(f"Correlazione: {_fx(row['correlation_coefficient'], 4, migliaia=False)} | Sample: {row['sample_size']}")
                         st.caption(f"Periodo: {row['period_start']} → {row['period_end']}")
                         st.divider()
                 
@@ -360,7 +360,7 @@ def render_metriche():
                     
                     for _, row in low_corr.iterrows():
                         st.text(f"{row['etf_symbol_1']} ↔ {row['etf_symbol_2']}")
-                        st.caption(f"Correlazione: {row['correlation_coefficient']:.4f} | Sample: {row['sample_size']}")
+                        st.caption(f"Correlazione: {_fx(row['correlation_coefficient'], 4, migliaia=False)} | Sample: {row['sample_size']}")
                         st.caption(f"Periodo: {row['period_start']} → {row['period_end']}")
                         st.divider()
                 
@@ -404,7 +404,7 @@ def render_metriche():
                         
                         col_m1, col_m2 = st.columns(2)
                         with col_m1:
-                            st.metric(f"Correlazione tra {etf1} e {etf2}", f"{correlation:.4f}")
+                            st.metric(f"Correlazione tra {etf1} e {etf2}", f"{_fx(correlation, 4, migliaia=False)}")
                         with col_m2:
                             st.metric("Interpretazione", f"{color} {interpretation}")
     

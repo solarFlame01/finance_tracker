@@ -8,6 +8,10 @@ import streamlit as st
 from config import DATA_FILE, ETF_DETAILS_FILE, INTERMEDIARI
 from data_manager import load_etf_data, load_etf_details, load_etf_name
 
+# Numeri all'italiana (1.234,56) in tutti i grafici Plotly dell'app
+from formato import configura_plotly
+configura_plotly()
+
 from views.dashboard import render_dashboard
 from views.gestione_eft import render_gestione_etf
 from views.metriche import render_metriche
