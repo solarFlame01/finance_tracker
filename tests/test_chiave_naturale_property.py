@@ -2,14 +2,17 @@
 """Property-based test per `spese.normalizza.chiave_naturale_movimento` (task 4.4).
 
 Property 3: *Per ogni* movimento privo di un componente obbligatorio della
-chiave naturale (data, conto, importo o descrizione), `chiave_naturale_movimento`
+chiave naturale (data, conto o importo), `chiave_naturale_movimento`
 restituisce `None` (il movimento viene quindi conteggiato tra gli scartati).
 
 Un componente è "non calcolabile" quando:
 - la data è assente o vuota (dopo strip);
 - il conto è assente o vuoto (dopo strip);
-- l'importo è assente, booleano, non convertibile a float, oppure NaN/±inf;
-- la descrizione normalizza a stringa vuota (`normalize_esercente(descrizione) == ""`).
+- l'importo è assente, booleano, non convertibile a float, oppure NaN/±inf.
+
+La descrizione NON è un componente obbligatorio: una descrizione vuota NON
+implica `None`; con data/conto/importo validi la chiave è calcolabile e la
+`descrizione_normalizzata` (quinto elemento) può essere stringa vuota.
 
 Validates: Requirements 5.3
 """
@@ -64,6 +67,14 @@ _importi_invalidi = st.one_of(
     st.lists(st.integers(), min_size=0, max_size=3),  # tipi non convertibili
 )
 
+# --- Tipo movimento ---------------------------------------------------------
+# Il tipo movimento non rende mai la chiave None; viene solo normalizzato
+# (strip, "" se assente). Usiamo sia valori del Glossary sia None/vuoti.
+_tipi_movimento = st.sampled_from([
+    "Spese", "In", "Trasferimento ingresso", "Trasferimento uscita",
+    "Aumento Saldo", "Decremento Saldo", "", "  ",
+])
+
 # --- Descrizione ------------------------------------------------------------
 # Descrizioni che normalizzano a NON vuoto (componente valido).
 _descrizioni_valide = st.sampled_from([
@@ -94,11 +105,14 @@ _descrizioni_invalide = st.one_of(
     data=_date_invalide,
     conto=_conti_validi,
     importo=_importi_validi,
+    tipo_movimento=_tipi_movimento,
     descrizione=_descrizioni_valide,
 )
-def test_data_mancante_implica_none(data, conto, importo, descrizione):
+def test_data_mancante_implica_none(data, conto, importo, tipo_movimento, descrizione):
     """Data mancante/non calcolabile -> None (altri componenti validi)."""
-    assert chiave_naturale_movimento(data, conto, importo, descrizione) is None
+    assert chiave_naturale_movimento(
+        data, conto, importo, tipo_movimento, descrizione
+    ) is None
 
 
 @settings(max_examples=100)
@@ -106,11 +120,14 @@ def test_data_mancante_implica_none(data, conto, importo, descrizione):
     data=_date_valide,
     conto=_conti_invalidi,
     importo=_importi_validi,
+    tipo_movimento=_tipi_movimento,
     descrizione=_descrizioni_valide,
 )
-def test_conto_mancante_implica_none(data, conto, importo, descrizione):
+def test_conto_mancante_implica_none(data, conto, importo, tipo_movimento, descrizione):
     """Conto mancante/non calcolabile -> None (altri componenti validi)."""
-    assert chiave_naturale_movimento(data, conto, importo, descrizione) is None
+    assert chiave_naturale_movimento(
+        data, conto, importo, tipo_movimento, descrizione
+    ) is None
 
 
 @settings(max_examples=100)
@@ -118,11 +135,14 @@ def test_conto_mancante_implica_none(data, conto, importo, descrizione):
     data=_date_valide,
     conto=_conti_validi,
     importo=_importi_invalidi,
+    tipo_movimento=_tipi_movimento,
     descrizione=_descrizioni_valide,
 )
-def test_importo_non_calcolabile_implica_none(data, conto, importo, descrizione):
+def test_importo_non_calcolabile_implica_none(data, conto, importo, tipo_movimento, descrizione):
     """Importo assente/non numerico/NaN/inf/bool -> None (altri componenti validi)."""
-    assert chiave_naturale_movimento(data, conto, importo, descrizione) is None
+    assert chiave_naturale_movimento(
+        data, conto, importo, tipo_movimento, descrizione
+    ) is None
 
 
 @settings(max_examples=100)
@@ -130,10 +150,23 @@ def test_importo_non_calcolabile_implica_none(data, conto, importo, descrizione)
     data=_date_valide,
     conto=_conti_validi,
     importo=_importi_validi,
+    tipo_movimento=_tipi_movimento,
     descrizione=_descrizioni_invalide,
 )
-def test_descrizione_vuota_implica_none(data, conto, importo, descrizione):
-    """Descrizione che normalizza a vuoto -> None (altri componenti validi)."""
+def test_descrizione_vuota_non_implica_none(data, conto, importo, tipo_movimento, descrizione):
+    """Descrizione che normalizza a vuoto -> chiave NON None (descrizione facoltativa).
+
+    Con data/conto/importo validi la chiave è calcolabile anche quando la
+    descrizione normalizza a stringa vuota: il quinto elemento della tupla
+    (descrizione_normalizzata) è "" (Req 5.3).
+    """
     # Pre-condizione del generatore: la descrizione deve normalizzare a vuoto.
     assert normalize_esercente(descrizione) == ""
-    assert chiave_naturale_movimento(data, conto, importo, descrizione) is None
+    chiave = chiave_naturale_movimento(
+        data, conto, importo, tipo_movimento, descrizione
+    )
+    assert chiave is not None
+    assert len(chiave) == 5
+    assert chiave[4] == ""
+    # Il tipo movimento è normalizzato (strip) e non rende mai la chiave None.
+    assert chiave[3] == str(tipo_movimento).strip()

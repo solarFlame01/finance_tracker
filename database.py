@@ -1191,7 +1191,8 @@ def upsert_movimenti(movimenti):
     "movimenti" (Req 3.7, 3.8, 5.1, 5.2, 5.4).
 
     L'upsert usa la Chiave_Naturale_Movimento come chiave di conflitto
-    (data_movimento, conto_id, importo_eur, descrizione_normalizzata) con
+    (data_movimento, conto_id, importo_eur, tipo_movimento,
+    descrizione_normalizzata) con
     ignore_duplicates=True: ricaricare gli stessi movimenti non crea duplicati
     e non altera i record gia' presenti. Prima dell'upsert ogni record viene
     sanitizzato con make_json_serializable, che converte i Timestamp pandas in
@@ -1226,7 +1227,7 @@ def upsert_movimenti(movimenti):
 
         response = supabase.table("movimenti").upsert(
             batch_data,
-            on_conflict="data_movimento, conto_id, importo_eur, descrizione_normalizzata",
+            on_conflict="data_movimento, conto_id, importo_eur, tipo_movimento, descrizione_normalizzata",
             ignore_duplicates=True,
         ).execute()
         logging.info(f"Upsert di {len(batch_data)} movimenti completato.")

@@ -92,6 +92,7 @@ class FakeDB:
                     movimento.get("data_movimento"),
                     movimento.get("conto"),
                     movimento.get("importo_eur"),
+                    movimento.get("tipo_movimento"),
                     movimento.get("descrizione"),
                 )
             if chiave is None:

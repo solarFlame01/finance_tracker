@@ -15,7 +15,7 @@ Coprono due comportamenti di confine dell'Importatore_Excel:
 Le interazioni con il database sono sostituite da callable fittizie
 iniettate, così nessun DB reale viene contattato.
 
-Validates: Requirements 3.2, 3.4
+Validates: Requirements 3.1, 3.2, 3.4, 5.3
 """
 
 import io
@@ -186,3 +186,67 @@ def test_importa_storico_conteggia_righe_scartate():
     assert len(deleghe.movimenti_upsert) == 1
     assert len(deleghe.movimenti_upsert[0]) == 1
     assert deleghe.conti == ["Conto Corrente"]
+
+
+# ===========================================================================
+# Req 3.1 / 5.3: descrizione facoltativa con fallback su Nota.
+# ===========================================================================
+def test_mappa_riga_fallback_descrizione_su_nota():
+    """Descrizione vuota + Nota valorizzata -> descrizione presa da Nota (Req 3.1)."""
+    riga = {
+        "Periodo": "2024-03-01",
+        "Conto": "Conto Corrente",
+        "Categoria": "Alimentari",
+        "Sotto-categoria": None,
+        "Nota": "ESSELUNGA MILANO",
+        "EUR": -12.5,
+        "Guadagni/Spese": "Spese",
+        "Descrizione": None,
+        "Valuta": "EUR",
+    }
+    movimento = mappa_riga_a_movimento(riga)
+    assert movimento is not None
+    assert movimento["descrizione"] == "ESSELUNGA MILANO"
+    # La nota resta comunque mappata dalla colonna Nota.
+    assert movimento["nota"] == "ESSELUNGA MILANO"
+
+
+def test_mappa_riga_descrizione_prevale_su_nota_quando_presente():
+    """Se Descrizione è valorizzata, prevale sulla Nota (nessun fallback)."""
+    riga = {
+        "Periodo": "2024-03-02",
+        "Conto": "Conto Corrente",
+        "Categoria": None,
+        "Sotto-categoria": None,
+        "Nota": "nota qualsiasi",
+        "EUR": 5.0,
+        "Guadagni/Spese": "In",
+        "Descrizione": "AMAZON",
+        "Valuta": "EUR",
+    }
+    movimento = mappa_riga_a_movimento(riga)
+    assert movimento is not None
+    assert movimento["descrizione"] == "AMAZON"
+    assert movimento["nota"] == "nota qualsiasi"
+
+
+def test_mappa_riga_descrizione_e_nota_vuote_resta_valido():
+    """Descrizione e Nota vuote + data/conto/importo validi -> movimento valido.
+
+    La descrizione non è obbligatoria: la riga NON viene scartata (Req 5.3).
+    """
+    riga = {
+        "Periodo": "2024-03-03",
+        "Conto": "Conto Corrente",
+        "Categoria": None,
+        "Sotto-categoria": None,
+        "Nota": None,
+        "EUR": -7.99,
+        "Guadagni/Spese": "Spese",
+        "Descrizione": None,
+        "Valuta": "EUR",
+    }
+    movimento = mappa_riga_a_movimento(riga)
+    assert movimento is not None
+    assert movimento["descrizione"] is None
+    assert movimento["nota"] is None

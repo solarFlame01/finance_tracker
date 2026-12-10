@@ -153,11 +153,14 @@ def normalize_esercente(descrizione: str) -> str:
     Usata identica in scrittura e lettura del mapping (Req 6.8)."""
 
 def chiave_naturale_movimento(data_iso: str, conto: str, importo_eur: float,
-                              descrizione: str) -> tuple[str, str, float, str] | None:
+                              tipo_movimento: str,
+                              descrizione: str) -> tuple[str, str, float, str, str] | None:
     """Calcola la Chiave_Naturale_Movimento = (data, conto, importo_eur,
-    descrizione_normalizzata). Ritorna None se un componente obbligatorio
-    manca o non e' calcolabile (Req 5.3). importo_eur arrotondato a 2 decimali.
-    descrizione_normalizzata = normalize_esercente(descrizione)."""
+    tipo_movimento, descrizione_normalizzata). Ritorna None SOLO se manca
+    data, conto o importo (Req 5.3). importo_eur arrotondato a 2 decimali.
+    tipo_movimento normalizzato a stringa (strip), "" se assente.
+    descrizione_normalizzata = normalize_esercente(descrizione): la descrizione
+    e' FACOLTATIVA e puo' essere "" senza rendere la chiave None."""
 ```
 
 ### 3. Importatore Excel — `spese/excel_importer.py`
@@ -173,7 +176,10 @@ def leggi_storico_excel(file) -> tuple[list[dict], list[str]]:
 
 def mappa_riga_a_movimento(riga: dict) -> dict | None:
     """Mappa le colonne storiche sui campi Movimento. Converte 'Guadagni/Spese'
-    nel Tipo_Movimento. Ritorna None se mancano campi obbligatori (Req 3.4)."""
+    nel Tipo_Movimento. La descrizione si ricava da 'Descrizione' e, se vuota,
+    dalla colonna 'Nota' come fallback (Req 3.1); la descrizione NON e'
+    obbligatoria. Ritorna None se mancano campi obbligatori: data, conto,
+    importo o tipo_movimento (Req 3.4)."""
 
 def importa_storico(file) -> dict:
     """Orchestration: legge, crea conti/categorie/sotto-categorie mancanti
@@ -259,8 +265,9 @@ def get_movimenti(conto: str | None = None, categoria: str | None = None,
     a pagine di 1000 come get_etf_history (Req 8.1, 8.3-8.5)."""
 def upsert_movimenti(movimenti: list[dict]) -> object | None:
     """UPSERT idempotente su on_conflict='data_movimento, conto_id, importo_eur,
-    descrizione_normalizzata', ignore_duplicates=True. Sanitizza i record con
-    make_json_serializable (Timestamp->isoformat, NaN->None) (Req 3.7, 5.1)."""
+    tipo_movimento, descrizione_normalizzata', ignore_duplicates=True. Sanitizza
+    i record con make_json_serializable (Timestamp->isoformat, NaN->None)
+    (Req 3.7, 5.1)."""
 def update_movimento(movimento_id: int, campi: dict) -> object | None:  # Req 8.8
 def delete_movimento(movimento_id: int) -> object | None:               # Req 8.10
 def insert_trasferimento(conto_origine_id: int, conto_dest_id: int,
@@ -318,10 +325,10 @@ Ogni sotto-categoria appartiene a esattamente una categoria esistente (Req 2.4).
 | sotto_categoria_id | bigint | NULL, FK → `sotto_categorie(id)` |
 | nota | varchar | NULL |
 | descrizione | varchar | NULL |
-| descrizione_normalizzata | varchar | NOT NULL (componente chiave naturale) |
+| descrizione_normalizzata | varchar | NULL (componente chiave naturale; può essere stringa vuota) |
 | created_at / updated_at | timestamp | default now() |
 
-**Chiave_Naturale_Movimento** → UNIQUE `movimenti_chiave_naturale_key` su (`data_movimento, conto_id, importo_eur, descrizione_normalizzata`). È la base dell'UPSERT idempotente (Req 3.7, 3.8, 5.1, 5.2, 5.4).
+**Chiave_Naturale_Movimento** → UNIQUE `movimenti_chiave_naturale_key` su (`data_movimento, conto_id, importo_eur, tipo_movimento, descrizione_normalizzata`). È la base dell'UPSERT idempotente (Req 3.7, 3.8, 5.1, 5.2, 5.4). La `descrizione_normalizzata` è NULLABLE perché la descrizione è facoltativa (Req 5.3).
 
 Il CHECK su `tipo_movimento` ammette esattamente: `'Spese'`, `'In'`, `'Trasferimento ingresso'`, `'Trasferimento uscita'`, `'Aumento Saldo'`, `'Decremento Saldo'`.
 
@@ -426,7 +433,7 @@ create table if not exists public.movimenti (
   sotto_categoria_id bigint references public.sotto_categorie (id),
   nota varchar,
   descrizione varchar,
-  descrizione_normalizzata varchar not null,
+  descrizione_normalizzata varchar,
   created_at timestamp without time zone default now(),
   updated_at timestamp without time zone default now(),
   constraint movimenti_tipo_movimento_check check (
@@ -436,10 +443,10 @@ create table if not exists public.movimenti (
     )
   ),
   constraint movimenti_chiave_naturale_key unique (
-    data_movimento, conto_id, importo_eur, descrizione_normalizzata
+    data_movimento, conto_id, importo_eur, tipo_movimento, descrizione_normalizzata
   )
 );
-comment on table public.movimenti is 'Movimenti di spesa/entrata. Chiave naturale per upsert idempotente: data + conto + importo_eur + descrizione_normalizzata.';
+comment on table public.movimenti is 'Movimenti di spesa/entrata. Chiave naturale per upsert idempotente: data + conto + importo_eur + tipo_movimento + descrizione_normalizzata. descrizione_normalizzata e'' nullable (descrizione facoltativa).';
 create index if not exists idx_movimenti_data on public.movimenti (data_movimento);
 create index if not exists idx_movimenti_conto on public.movimenti (conto_id);
 create index if not exists idx_movimenti_categoria on public.movimenti (categoria_id);
@@ -499,13 +506,13 @@ Le proprietà seguenti derivano dalla prework di analisi delle acceptance criter
 
 ### Property 2: Dedup idempotente sulla Chiave_Naturale_Movimento
 
-*Per ogni* insieme di movimenti, applicare la deduplicazione sulla Chiave_Naturale_Movimento è idempotente: ripetere il salvataggio degli stessi movimenti non altera l'insieme risultante (la cardinalità resta invariata), i movimenti con chiave naturale già presente conservano i valori esistenti, e l'unione di un insieme con un suo sovra-insieme sovrapposto non crea duplicati.
+*Per ogni* insieme di movimenti, applicare la deduplicazione sulla Chiave_Naturale_Movimento — ovvero la tupla (data, conto, importo_eur, tipo_movimento, descrizione_normalizzata) — è idempotente: ripetere il salvataggio degli stessi movimenti non altera l'insieme risultante (la cardinalità resta invariata), i movimenti con chiave naturale già presente conservano i valori esistenti, e l'unione di un insieme con un suo sovra-insieme sovrapposto non crea duplicati.
 
 **Validates: Requirements 3.7, 3.8, 5.1, 5.2, 5.4**
 
 ### Property 3: Chiave naturale non calcolabile implica scarto
 
-*Per ogni* movimento privo di un componente obbligatorio della chiave (data, conto, importo o descrizione), `chiave_naturale_movimento` restituisce `None` e il movimento viene conteggiato tra gli scartati.
+*Per ogni* movimento privo di un componente obbligatorio della chiave (data, conto o importo), `chiave_naturale_movimento` restituisce `None` e il movimento viene conteggiato tra gli scartati. Una descrizione vuota NON rende la chiave non calcolabile: con data, conto e importo validi la chiave è calcolabile e `descrizione_normalizzata` può essere una stringa vuota.
 
 **Validates: Requirements 5.3**
 

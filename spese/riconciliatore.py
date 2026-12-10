@@ -270,18 +270,21 @@ def prepara_per_upsert(transazioni: list[dict], conto: str) -> dict:
 
     Funzione di dominio PURA: non legge né scrive su DB. Per ogni transazione
     calcola la Chiave_Naturale_Movimento tramite
-    `chiave_naturale_movimento(data_movimento, conto, importo_eur, descrizione)`
-    e separa le transazioni in due gruppi (Req 5.3, 5.5):
+    `chiave_naturale_movimento(data_movimento, conto, importo_eur,
+    tipo_movimento, descrizione)` e separa le transazioni in due gruppi
+    (Req 5.3, 5.5):
 
     - `validi`: transazioni per cui la chiave naturale è calcolabile. Ogni
       record restituito è una copia della transazione a cui vengono aggiunti il
-      `conto` passato in input, la `descrizione_normalizzata` (quarto elemento
+      `conto` passato in input, il `tipo_movimento` normalizzato (quarto
+      elemento della chiave), la `descrizione_normalizzata` (quinto elemento
       della chiave) e la tupla `chiave_naturale`, pronto per essere passato alla
       funzione di upsert del layer dati.
     - `scartati`: transazioni per cui la chiave naturale NON è calcolabile
       (`chiave_naturale_movimento` restituisce `None`), perché manca o non è
-      valido un componente obbligatorio (data, conto, importo o descrizione,
-      Req 5.3). I record scartati sono restituiti come copie non modificate.
+      valido un componente obbligatorio (data, conto o importo, Req 5.3). La
+      descrizione NON è obbligatoria e una descrizione vuota non causa lo
+      scarto. I record scartati sono restituiti come copie non modificate.
 
     I conteggi sono SEMPRE presenti e valorizzati a 0 per le categorie prive di
     movimenti (Req 5.5): `nuovi` (numero di validi pronti per l'upsert) e
@@ -327,18 +330,23 @@ def prepara_per_upsert(transazioni: list[dict], conto: str) -> dict:
         if data is None:
             data = transazione.get("data")
         importo = transazione.get("importo_eur")
+        tipo_movimento = transazione.get("tipo_movimento")
         descrizione = transazione.get("descrizione")
 
-        chiave = chiave_naturale_movimento(data, conto, importo, descrizione)
+        chiave = chiave_naturale_movimento(
+            data, conto, importo, tipo_movimento, descrizione
+        )
 
         if chiave is None:
-            # Chiave naturale non calcolabile -> scarto (Req 5.3).
+            # Chiave naturale non calcolabile -> scarto (Req 5.3): manca
+            # data, conto o importo.
             scartati.append(dict(transazione))
             continue
 
         record = dict(transazione)
         record["conto"] = conto
-        record["descrizione_normalizzata"] = chiave[3]
+        record["tipo_movimento"] = chiave[3]
+        record["descrizione_normalizzata"] = chiave[4]
         record["chiave_naturale"] = chiave
         validi.append(record)
 

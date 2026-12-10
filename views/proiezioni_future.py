@@ -105,6 +105,63 @@ def _stima_parametri_portafoglio():
 
 
 # ============================================================
+# Storico del portafoglio dal primo investimento ad oggi
+# ============================================================
+@st.cache_data(show_spinner=False, ttl=3600)
+def _storico_portafoglio_etf(transazioni, storico_prezzi):
+    """
+    Ricostruisce giorno per giorno il valore del portafoglio ETF dal primo
+    acquisto ad oggi: per ogni data, somma (quantita' posseduta fino a quel
+    giorno x ultimo prezzo di chiusura noto) su tutti i ticker.
+
+    Ritorna un DataFrame con colonne: data, valore, versato (cumulato), oppure
+    un DataFrame vuoto se i dati non bastano.
+    """
+    df_tx = pd.DataFrame(transazioni)
+    df_px = pd.DataFrame(storico_prezzi)
+    if df_tx.empty or df_px.empty:
+        return pd.DataFrame()
+    if not {'Ticker', 'Quantità', 'Costo', 'Data acquisto'}.issubset(df_tx.columns):
+        return pd.DataFrame()
+    if not {'ticker', 'date', 'close'}.issubset(df_px.columns):
+        return pd.DataFrame()
+
+    df_tx = df_tx.copy()
+    df_tx['Data acquisto'] = pd.to_datetime(df_tx['Data acquisto'], errors='coerce').dt.normalize()
+    df_tx['Quantità'] = pd.to_numeric(df_tx['Quantità'], errors='coerce')
+    df_tx['Costo'] = pd.to_numeric(df_tx['Costo'], errors='coerce')
+    df_tx = df_tx.dropna(subset=['Data acquisto', 'Quantità', 'Costo', 'Ticker'])
+    if df_tx.empty:
+        return pd.DataFrame()
+
+    df_px = df_px.copy()
+    df_px['date'] = pd.to_datetime(df_px['date'], errors='coerce').dt.normalize()
+    df_px['close'] = pd.to_numeric(df_px['close'], errors='coerce')
+    df_px = df_px.dropna(subset=['date', 'close'])
+
+    inizio = df_tx['Data acquisto'].min()
+    giorni = pd.date_range(inizio, pd.Timestamp.now().normalize(), freq='D')
+
+    valore = pd.Series(0.0, index=giorni)
+    for ticker, g in df_tx.groupby('Ticker'):
+        qta = g.groupby('Data acquisto')['Quantità'].sum().reindex(giorni, fill_value=0).cumsum()
+        # etf_price_history puo' contenere piu' close per la stessa data
+        # (snapshot intraday + chiusura, l'upsert ha 'close' nella chiave):
+        # la mediana scarta gli outlier quando i valori sono 3+.
+        px = df_px[df_px['ticker'] == ticker].groupby('date')['close'].median()
+        if px.empty:
+            continue
+        # Prezzo noto piu' recente (forward-fill); prima del primo prezzo
+        # disponibile uso il primo prezzo noto per non perdere le quote.
+        px = px.reindex(px.index.union(giorni)).sort_index().ffill().bfill().reindex(giorni)
+        valore = valore + qta * px
+
+    versato = df_tx.groupby('Data acquisto')['Costo'].sum().reindex(giorni, fill_value=0).cumsum()
+    out = pd.DataFrame({'data': giorni, 'valore': valore.values, 'versato': versato.values})
+    return out[out['valore'] > 0].reset_index(drop=True)
+
+
+# ============================================================
 # Motore di proiezione deterministico
 # ============================================================
 def _proietta_deterministico(valore_iniziale, versamento_mensile, anni,
@@ -461,8 +518,29 @@ def render_proiezioni_future():
         x=df_atteso['data'], y=df_atteso['versato_cumulato'], name="Capitale versato",
         line=dict(color='#888', width=2, dash='dash')
     ))
+    # Storico reale del portafoglio ETF dal primo investimento ad oggi
+    try:
+        from database import get_etf_history
+        df_storico = _storico_portafoglio_etf(
+            st.session_state.get('etf_transactions', []), get_etf_history()
+        )
+    except Exception:
+        df_storico = pd.DataFrame()
+
+    if not df_storico.empty:
+        fig.add_trace(go.Scatter(
+            x=df_storico['data'], y=df_storico['valore'], name="Storico portafoglio ETF",
+            line=dict(color='#ff7f0e', width=3)
+        ))
+        fig.add_trace(go.Scatter(
+            x=df_storico['data'], y=df_storico['versato'], name="Versato storico ETF",
+            line=dict(color='#888', width=2, dash='dot')
+        ))
+    else:
+        st.caption("Storico del portafoglio non disponibile (mancano transazioni o prezzi storici).")
+
     fig.update_layout(
-        title="Evoluzione del capitale: scenari a confronto",
+        title="Evoluzione del capitale: storico e scenari a confronto",
         xaxis_title="Anno", yaxis_title="Capitale (€)",
         height=450, hovermode='x unified', margin=dict(t=50, b=10)
     )

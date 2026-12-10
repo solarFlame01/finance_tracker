@@ -21,8 +21,9 @@ keyato sulla chiave naturale calcolata con
 sono coinvolti.
 
 La chiave di conflitto replica quella reale:
-``(data_movimento, conto_id, importo_eur, descrizione_normalizzata)``
-derivata da `chiave_naturale_movimento(data, conto, importo_eur, descrizione)`.
+``(data_movimento, conto_id, importo_eur, tipo_movimento, descrizione_normalizzata)``
+derivata da
+`chiave_naturale_movimento(data, conto, importo_eur, tipo_movimento, descrizione)`.
 
 Validates: Requirements 3.7, 3.8, 5.1, 5.2, 5.4
 """
@@ -84,6 +85,7 @@ def _chiave_di(mov: dict):
         mov.get("data_movimento"),
         mov.get("conto"),
         mov.get("importo_eur"),
+        mov.get("tipo_movimento"),
         mov.get("descrizione"),
     )
 
@@ -101,6 +103,9 @@ _importi = st.sampled_from([10.0, -42.5, 100.0, -7.99, 0.0, 1234.56])
 _descrizioni = st.sampled_from([
     "Esselunga Milano", "AMAZON", "Ikea Store", "Farmacia", "Caffè Déjà Vu",
 ])
+# Il tipo movimento è parte della chiave naturale: pool ristretto per forzare
+# chiavi ripetute e sovrapposte tra liste.
+_tipi_movimento = st.sampled_from(["Spese", "In", "Trasferimento uscita"])
 
 
 @st.composite
@@ -114,6 +119,7 @@ def _movimento(draw):
         "data_movimento": draw(_date),
         "conto": draw(_conti),
         "importo_eur": draw(_importi),
+        "tipo_movimento": draw(_tipi_movimento),
         "descrizione": draw(_descrizioni),
         "nota": draw(st.text(min_size=0, max_size=8)),
     }

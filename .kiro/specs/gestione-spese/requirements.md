@@ -29,7 +29,7 @@ La sezione deve integrarsi con l'architettura esistente: nuova voce di navigazio
 - **Esercente normalizzato**: La forma canonica di un Esercente prodotta applicando alla descrizione della transazione la regola di normalizzazione deterministica dell'Auto_Categorizzatore; funge da chiave del Mapping_Esercente_Categoria.
 - **Mapping_Esercente_Categoria**: La corrispondenza persistita tra un Esercente normalizzato e la Categoria (ed eventuale Sotto_Categoria) di default da assegnargli.
 - **Auto_Categorizzatore**: Il componente che assegna automaticamente Categoria e Sotto_Categoria a un Movimento in base al Mapping_Esercente_Categoria.
-- **Chiave_Naturale_Movimento**: L'insieme di campi che identifica univocamente un Movimento ai fini della deduplicazione (data, conto, importo in EUR, descrizione normalizzata).
+- **Chiave_Naturale_Movimento**: L'insieme di campi che identifica univocamente un Movimento ai fini della deduplicazione (data, conto, importo in EUR, tipo movimento, descrizione normalizzata).
 - **Database**: L'istanza Supabase (PostgreSQL) dell'applicazione.
 - **Utente**: La persona che utilizza l'App.
 
@@ -72,7 +72,7 @@ La sezione deve integrarsi con l'architettura esistente: nuova voce di navigazio
 
 #### Acceptance Criteria
 
-1. WHEN l'Utente carica un file .xlsx dello storico spese nella Sezione_Gestione_Spese, THE Importatore_Excel SHALL leggere le righe e mappare le colonne Periodo, Conto, Categoria, Sotto-categoria, Nota, EUR, Guadagni/Spese, Descrizione e Valuta sui campi del Movimento.
+1. WHEN l'Utente carica un file .xlsx dello storico spese nella Sezione_Gestione_Spese, THE Importatore_Excel SHALL leggere le righe e mappare le colonne Periodo, Conto, Categoria, Sotto-categoria, Nota, EUR, Guadagni/Spese, Descrizione e Valuta sui campi del Movimento, ricavando la descrizione del Movimento dalla colonna Descrizione e, quando la colonna Descrizione è vuota, usando la colonna Nota come fallback.
 2. IF il file caricato non può essere letto come file .xlsx valido, THEN THE Importatore_Excel SHALL interrompere l'import senza salvare alcun Movimento e mostrare all'Utente un messaggio di errore.
 3. IF il file caricato non contiene le colonne attese dallo schema dello storico, THEN THE Importatore_Excel SHALL interrompere l'import senza salvare alcun Movimento e mostrare all'Utente un messaggio che indica le colonne mancanti.
 4. IF una riga del file non contiene i campi obbligatori del Movimento, THEN THE Importatore_Excel SHALL ignorare quella riga e conteggiarla tra le righe scartate.
@@ -105,7 +105,7 @@ La sezione deve integrarsi con l'architettura esistente: nuova voce di navigazio
 
 1. WHEN il Riconciliatore salva i Movimenti estratti da un estratto conto, THE Database SHALL eseguire un UPSERT idempotente sulla Chiave_Naturale_Movimento, in modo che ripetere il salvataggio degli stessi Movimenti non alteri il numero totale di Movimenti presenti.
 2. IF un Movimento estratto ha la stessa Chiave_Naturale_Movimento di un Movimento già presente, THEN THE Riconciliatore SHALL conservare invariati i valori del Movimento esistente senza crearne un duplicato.
-3. IF un Movimento estratto non consente di calcolare la Chiave_Naturale_Movimento, THEN THE Riconciliatore SHALL scartare quel Movimento e conteggiarlo tra gli scartati.
+3. IF un Movimento estratto non consente di calcolare la Chiave_Naturale_Movimento perché manca la data, il conto o l'importo, THEN THE Riconciliatore SHALL scartare quel Movimento e conteggiarlo tra gli scartati; una descrizione vuota NON costituisce motivo di scarto e la descrizione normalizzata può essere una stringa vuota.
 4. WHEN l'Utente ricarica un estratto conto che copre un periodo sovrapposto a uno già importato, THE Riconciliatore SHALL inserire soltanto i Movimenti non ancora presenti.
 5. WHEN la riconciliazione di un estratto conto è completata senza errori, THE Riconciliatore SHALL mostrare all'Utente il numero di Movimenti nuovi inseriti, il numero di Movimenti già presenti ignorati e il numero di Movimenti scartati, mostrando 0 per ogni categoria priva di Movimenti.
 6. IF durante la riconciliazione di un estratto conto il salvataggio su Database fallisce, THEN THE Riconciliatore SHALL annullare le modifiche parziali e preservare lo stato dei Movimenti precedente alla riconciliazione.

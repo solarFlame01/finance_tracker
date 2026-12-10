@@ -269,6 +269,29 @@ def test_update_e_delete_movimento_emettono_le_chiamate_corrette(fake_supabase):
     assert ("id", 55) in deletes[0]["eq"]
 
 
+def test_upsert_movimenti_usa_on_conflict_chiave_naturale(fake_supabase):
+    """upsert_movimenti usa on_conflict sulla Chiave_Naturale_Movimento estesa
+    con tipo_movimento e ignore_duplicates=True (Req 3.7, 3.8, 5.1, 5.2, 5.4)."""
+    movimenti = [
+        {
+            "data_movimento": "2024-01-05",
+            "conto_id": 1,
+            "importo_eur": -12.5,
+            "tipo_movimento": "Spese",
+            "descrizione_normalizzata": "esselunga milano",
+        }
+    ]
+    database.upsert_movimenti(movimenti)
+
+    ups = fake_supabase.ops(method="upsert", table="movimenti")
+    assert len(ups) == 1
+    assert (
+        ups[0]["kwargs"]["on_conflict"]
+        == "data_movimento, conto_id, importo_eur, tipo_movimento, descrizione_normalizzata"
+    )
+    assert ups[0]["kwargs"]["ignore_duplicates"] is True
+
+
 # ---------------------------------------------------------------------------
 # Req 9.1 / 9.5 - uso esclusivo di Supabase e gestione errori senza crash
 # ---------------------------------------------------------------------------

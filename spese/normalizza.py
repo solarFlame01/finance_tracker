@@ -130,24 +130,30 @@ def normalize_esercente(descrizione: str) -> str:
     return " ".join(parole).strip()
 
 def chiave_naturale_movimento(data_iso: str, conto: str, importo_eur: float,
-                              descrizione: str) -> tuple[str, str, float, str] | None:
+                              tipo_movimento: str,
+                              descrizione: str) -> tuple[str, str, float, str, str] | None:
     """Calcola la Chiave_Naturale_Movimento di un movimento.
 
     La chiave naturale identifica univocamente un movimento ai fini della
     deduplicazione ed è la tupla:
 
-        (data, conto, importo_eur arrotondato a 2 decimali, descrizione_normalizzata)
+        (data, conto, importo_eur arrotondato a 2 decimali, tipo_movimento,
+         descrizione_normalizzata)
 
     dove ``descrizione_normalizzata = normalize_esercente(descrizione)``.
 
-    Ritorna ``None`` se un componente obbligatorio manca o non è calcolabile
-    (Req 5.3), ovvero quando:
+    La descrizione è FACOLTATIVA: se normalizza a stringa vuota la chiave resta
+    calcolabile con ``descrizione_normalizzata == ""`` (Req 3.1, 5.3). Questo è
+    necessario perché nei dati reali la colonna ``Descrizione`` è quasi sempre
+    vuota e l'informazione descrittiva risiede altrove (es. ``Nota``).
+
+    Ritorna ``None`` SOLO se manca un componente obbligatorio (Req 5.3), ovvero
+    quando:
 
     - ``data_iso`` è assente o vuota (dopo strip);
     - ``conto`` è assente o vuoto (dopo strip);
     - ``importo_eur`` è assente o non convertibile a ``float`` finito
-      (sono respinti anche ``NaN`` e ``±inf``);
-    - ``descrizione`` normalizza a stringa vuota.
+      (sono respinti anche ``NaN`` e ``±inf``).
 
     Args:
         data_iso: Data del movimento in formato ISO (stringa). Usata così com'è
@@ -155,12 +161,16 @@ def chiave_naturale_movimento(data_iso: str, conto: str, importo_eur: float,
         conto: Identificativo/nome del conto. Usato dopo lo strip.
         importo_eur: Importo in EUR. Convertito a ``float`` e arrotondato a 2
             decimali.
+        tipo_movimento: Tipo del movimento. Normalizzato a stringa (strip);
+            diventa ``""`` se assente. Non rende la chiave ``None``.
         descrizione: Descrizione grezza della transazione, da cui si ricava
-            l'esercente normalizzato tramite ``normalize_esercente``.
+            l'esercente normalizzato tramite ``normalize_esercente``. Può
+            risultare in ``""`` senza rendere la chiave ``None``.
 
     Returns:
-        La tupla ``(data, conto, importo_eur, descrizione_normalizzata)`` oppure
-        ``None`` se un componente obbligatorio manca o non è calcolabile.
+        La tupla ``(data, conto, importo_eur, tipo_movimento,
+        descrizione_normalizzata)`` oppure ``None`` se manca data, conto o
+        importo.
     """
     # data obbligatoria e non vuota
     if data_iso is None:
@@ -187,9 +197,15 @@ def chiave_naturale_movimento(data_iso: str, conto: str, importo_eur: float,
         return None
     importo = round(importo, 2)
 
-    # descrizione obbligatoria: deve normalizzare a non vuoto
-    descrizione_normalizzata = normalize_esercente(descrizione)
-    if not descrizione_normalizzata:
-        return None
+    # tipo_movimento: normalizzato a stringa (strip), "" se assente. Non
+    # rende la chiave None.
+    if tipo_movimento is None:
+        tipo_norm = ""
+    else:
+        tipo_norm = str(tipo_movimento).strip()
 
-    return (data, conto_norm, importo, descrizione_normalizzata)
+    # descrizione FACOLTATIVA: normalizzazione può essere stringa vuota, non
+    # causa None.
+    descrizione_normalizzata = normalize_esercente(descrizione)
+
+    return (data, conto_norm, importo, tipo_norm, descrizione_normalizzata)

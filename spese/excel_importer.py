@@ -186,7 +186,8 @@ def mappa_riga_a_movimento(riga: dict) -> dict | None:
     - `Nota`             -> `nota` (facoltativo)
     - `EUR`              -> `importo_eur`
     - `Guadagni/Spese`   -> `tipo_movimento`
-    - `Descrizione`      -> `descrizione` (facoltativo)
+    - `Descrizione`      -> `descrizione` (facoltativo; fallback su `Nota` se
+                            `Descrizione` è vuota, Req 3.1)
     - `Valuta`           -> `valuta` (default `EUR` se assente, Req 2.9)
 
     Il valore della colonna `Guadagni/Spese` è già un Tipo_Movimento del
@@ -201,7 +202,9 @@ def mappa_riga_a_movimento(riga: dict) -> dict | None:
     - `importo_eur` è assente o non convertibile a `float` finito;
     - `tipo_movimento` è assente o non appartiene a `TIPI_MOVIMENTO_VALIDI`.
 
-    La valuta non è obbligatoria: se assente viene impostata a `EUR`.
+    La descrizione NON è un campo obbligatorio: la riga non viene scartata se
+    `Descrizione` (e il fallback `Nota`) sono vuote (Req 5.3). La valuta non è
+    obbligatoria: se assente viene impostata a `EUR`.
 
     Args:
         riga: Dizionario di una riga dello storico, con chiavi pari ai nomi di
@@ -242,7 +245,12 @@ def mappa_riga_a_movimento(riga: dict) -> dict | None:
     categoria = _pulisci_opzionale(riga.get("Categoria"))
     sotto_categoria = _pulisci_opzionale(riga.get("Sotto-categoria"))
     nota = _pulisci_opzionale(riga.get("Nota"))
-    descrizione = _pulisci_opzionale(riga.get("Descrizione"))
+    # Descrizione effettiva (Req 3.1): si usa la colonna `Descrizione` se
+    # valorizzata, altrimenti si ricade su `Nota` come fallback perché nei dati
+    # reali `Descrizione` è quasi sempre vuota. La descrizione NON è un campo
+    # obbligatorio: può restare None senza scartare la riga (Req 5.3).
+    descrizione_raw = _pulisci_opzionale(riga.get("Descrizione"))
+    descrizione = descrizione_raw if descrizione_raw is not None else nota
 
     return {
         "data_movimento": data_movimento,
@@ -313,9 +321,10 @@ def importa_storico(
        `None`. Le righe mappate a `None` (mancano campi obbligatori) sono
        conteggiate tra gli `scartati` (Req 3.4) e non vengono preparate.
     3. Per ogni movimento valido si calcola la Chiave_Naturale_Movimento
-       (data, conto, importo_eur, descrizione_normalizzata). Se la chiave non è
-       calcolabile il movimento è scartato; altrimenti il movimento è arricchito
-       con `descrizione_normalizzata` ed è candidato all'upsert.
+       (data, conto, importo_eur, tipo_movimento, descrizione_normalizzata). Se
+       la chiave non è calcolabile (manca data/conto/importo) il movimento è
+       scartato; altrimenti il movimento è arricchito con
+       `descrizione_normalizzata` ed è candidato all'upsert.
     4. Si creano, delegando al layer dati, i conti e le categorie/sotto-categorie
        mancanti richiamati dai movimenti validi (Req 3.5, 3.6). La creazione è
        idempotente lato dati (upsert su chiave naturale), quindi è sicuro
@@ -389,6 +398,7 @@ def importa_storico(
             movimento.get("data_movimento"),
             movimento.get("conto"),
             movimento.get("importo_eur"),
+            movimento.get("tipo_movimento"),
             movimento.get("descrizione"),
         )
         if chiave is None:
@@ -396,7 +406,7 @@ def importa_storico(
             continue
 
         record = dict(movimento)
-        record["descrizione_normalizzata"] = chiave[3]
+        record["descrizione_normalizzata"] = chiave[4]
         movimenti_validi.append(record)
 
     # Nessun movimento valido: riepilogo immediato (evita import del layer dati).

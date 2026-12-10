@@ -13,7 +13,7 @@ mapping definito tra colonne storiche e campi del Movimento:
     Nota             -> nota (facoltativo)
     EUR              -> importo_eur (arrotondato a 2 decimali)
     Guadagni/Spese   -> tipo_movimento (dal Glossary)
-    Descrizione      -> descrizione (facoltativo)
+    Descrizione      -> descrizione (facoltativo; fallback su Nota se vuota, Req 3.1)
     Valuta           -> valuta (default EUR se assente, Req 2.9)
 
 Si verifica inoltre la DETERMINISMO: la stessa riga in ingresso produce sempre
@@ -135,15 +135,22 @@ def _righe_valide(draw):
 
     valuta_attesa = _atteso_opzionale(valuta_in) or VALUTA_DEFAULT
 
+    nota_attesa = _atteso_opzionale(nota_in)
+    descrizione_pulita = _atteso_opzionale(descrizione_in)
+    # Fallback (Req 3.1): se Descrizione è assente/vuota, si usa Nota.
+    descrizione_attesa = (
+        descrizione_pulita if descrizione_pulita is not None else nota_attesa
+    )
+
     atteso = {
         "data_movimento": data_attesa,
         "conto": conto,
         "categoria": _atteso_opzionale(categoria_in),
         "sotto_categoria": _atteso_opzionale(sotto_in),
-        "nota": _atteso_opzionale(nota_in),
+        "nota": nota_attesa,
         "importo_eur": round(float(importo), 2),
         "tipo_movimento": tipo,
-        "descrizione": _atteso_opzionale(descrizione_in),
+        "descrizione": descrizione_attesa,
         "valuta": valuta_attesa,
     }
     return riga, atteso

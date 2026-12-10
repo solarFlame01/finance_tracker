@@ -51,37 +51,50 @@ _descrizioni_valide = st.sampled_from(
 )
 
 
+# Tipi di movimento del Glossary, inclusi valori vuoti (il tipo non rende mai
+# la chiave None: viene solo normalizzato).
+_tipi_movimento = st.sampled_from(["Spese", "In", "Trasferimento uscita", "", None])
+
+
 @st.composite
 def _transazione_valida(draw) -> dict:
-    """Transazione con tutti i componenti obbligatori -> chiave calcolabile."""
+    """Transazione con tutti i componenti obbligatori -> chiave calcolabile.
+
+    La descrizione è FACOLTATIVA: anche una descrizione vuota produce una chiave
+    calcolabile, quindi è inclusa tra i valori possibili (Req 5.3).
+    """
+    descrizione = draw(
+        st.one_of(_descrizioni_valide, st.sampled_from([None, "", "   ", "pos"]))
+    )
     return {
         "data_movimento": draw(_date_valide),
         "importo_eur": draw(_importi_validi),
-        "descrizione": draw(_descrizioni_valide),
+        "tipo_movimento": draw(_tipi_movimento),
+        "descrizione": descrizione,
     }
 
 
 @st.composite
 def _transazione_scartata(draw) -> dict:
-    """Transazione con almeno un componente obbligatorio mancante/non valido.
+    """Transazione con un componente obbligatorio mancante/non valido.
 
     La chiave naturale non è calcolabile e la transazione finisce tra gli
-    scartati (Req 5.3). Variamo quale componente è invalido per coprire i casi.
+    scartati (Req 5.3). Gli unici componenti che causano lo scarto sono data e
+    importo (il conto è passato come argomento, la descrizione è facoltativa).
     """
     base = {
         "data_movimento": draw(_date_valide),
         "importo_eur": draw(_importi_validi),
+        "tipo_movimento": draw(_tipi_movimento),
         "descrizione": draw(_descrizioni_valide),
     }
-    difetto = draw(st.sampled_from(["data", "importo", "descrizione"]))
+    difetto = draw(st.sampled_from(["data", "importo"]))
     if difetto == "data":
         base["data_movimento"] = draw(st.sampled_from([None, "", "   "]))
         # Nessun ripiego valido su `data`.
         base["data"] = None
-    elif difetto == "importo":
+    else:  # importo
         base["importo_eur"] = draw(st.sampled_from([None, float("nan")]))
-    else:  # descrizione vuota/solo rumore
-        base["descrizione"] = draw(st.sampled_from([None, "", "   ", "pos"]))
     return base
 
 
