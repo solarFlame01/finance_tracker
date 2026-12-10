@@ -36,6 +36,7 @@ def _stima_parametri_portafoglio():
         'versamento_medio_mensile': None,
         'versamento_mediano_acquisto': None,
         'capitale_investito': None,
+        'data_inizio': None,
         'mesi_storici': None,
         'mesi_con_acquisti': None,
         'n_operazioni': None,
@@ -86,6 +87,7 @@ def _stima_parametri_portafoglio():
             mesi_con_acquisti = int(per_mese.shape[0])
 
             out['capitale_investito'] = capitale_investito
+            out['data_inizio'] = data_inizio.normalize()
             out['mesi_storici'] = mesi_storici
             out['mesi_con_acquisti'] = mesi_con_acquisti
             out['n_operazioni'] = int(tmp.shape[0])
@@ -165,10 +167,14 @@ def _storico_portafoglio_etf(transazioni, storico_prezzi):
 # Motore di proiezione deterministico
 # ============================================================
 def _proietta_deterministico(valore_iniziale, versamento_mensile, anni,
-                             rendimento_annuo_pct, step_up_annuo_pct):
+                             rendimento_annuo_pct, step_up_annuo_pct, data_inizio=None):
     """
     Proietta mese per mese l'evoluzione del capitale con interesse composto
     e versamenti periodici (PAC), opzionalmente crescenti ogni anno (step-up).
+
+    Se `data_inizio` e' indicata la proiezione e' ancorata a quella data: il
+    primo versamento (mese 1) cade esattamente in `data_inizio` e i successivi
+    a cadenza mensile. Senza `data_inizio` il mese 1 cade tra un mese da oggi.
 
     Il rendimento annuo viene convertito in rendimento mensile equivalente
     (composto): (1 + r_annuo)^(1/12) - 1.
@@ -194,7 +200,10 @@ def _proietta_deterministico(valore_iniziale, versamento_mensile, anni,
         capitale = capitale * (1 + r_mensile) + versamento_corrente
         versato_cumulato += versamento_corrente
 
-        data = oggi + pd.DateOffset(months=m)
+        if data_inizio is not None:
+            data = pd.Timestamp(data_inizio) + pd.DateOffset(months=m - 1)
+        else:
+            data = oggi + pd.DateOffset(months=m)
         righe.append({
             'mese': m,
             'data': data,
@@ -320,13 +329,24 @@ def render_proiezioni_future():
 
     stime = _stima_parametri_portafoglio()
 
-    # Fallback sensati se i dati non sono disponibili.
-    # Capitale iniziale: patrimonio investito che continua a rendere ->
-    # include anche i bond (ETF + Bond). I VERSAMENTI invece sono solo il
-    # PAC ETF, perche' i bond l'utente li compra spot (non ricorrenti).
-    valore_etf = stime['valore_attuale'] if stime['valore_attuale'] else 0.0
-    valore_totale = stime['valore_attuale_totale'] if stime['valore_attuale_totale'] else valore_etf
-    capitale_iniziale_default = valore_totale if valore_totale else valore_etf
+    # Storico reale del portafoglio ETF dal primo investimento ad oggi
+    # (prezzi da etf_price_history, piu' aggiornati di etf_prices).
+    try:
+        from database import get_etf_history
+        df_storico = _storico_portafoglio_etf(
+            st.session_state.get('etf_transactions', []), get_etf_history()
+        )
+    except Exception:
+        df_storico = pd.DataFrame()
+
+    # La proiezione e' FISSA: parte dal primo versamento ETF, cosi' lo storico
+    # reale si legge dentro l'orizzonte e non si sposta col passare dei giorni.
+    # Perimetro ETF (come lo storico): al primo versamento il capitale
+    # preesistente e' 0, il primo PAC cade nella data di inizio.
+    data_inizio = stime['data_inizio']
+    valore_etf = (float(df_storico['valore'].iloc[-1]) if not df_storico.empty
+                  else (stime['valore_attuale'] or 0.0))
+    capitale_iniziale_default = 0.0 if data_inizio is not None else valore_etf
     media_spalmata = stime['versamento_medio_mensile']
     pac_tipico = stime['versamento_mediano_acquisto']
     cagr_default = stime['cagr'] if (stime['cagr'] is not None and stime['cagr'] > 0) else 6.0
@@ -366,17 +386,16 @@ def render_proiezioni_future():
         c1, c2, c3, c4 = st.columns(4)
         with c1:
             st.metric(
-                "Capitale iniziale (ETF+Bond)", f"€{capitale_iniziale_default:,.0f}",
-                help=(
-                    f"Patrimonio investito di partenza (continua a rendere). "
-                    f"Di cui ETF: €{valore_etf:,.0f}"
-                    + (f", Bond: €{valore_totale - valore_etf:,.0f}." if valore_totale > valore_etf else ".")
-                )
+                "Inizio proiezione (primo versamento)",
+                data_inizio.strftime("%d/%m/%Y") if data_inizio is not None else "oggi",
+                help="La proiezione parte dal tuo primo acquisto ETF ed è fissa: "
+                     "l'orizzonte si conta da questa data."
             )
         with c2:
             st.metric(
-                "di cui ETF (base PAC)", f"€{valore_etf:,.0f}",
-                help="Market value del solo comparto ETF, su cui agisce il versamento ricorrente."
+                "Valore attuale ETF", f"€{valore_etf:,.0f}",
+                help="Valore odierno del comparto ETF ricostruito dallo storico prezzi "
+                     "(quote possedute × ultimo prezzo di chiusura)."
             )
         with c3:
             if media_spalmata:
@@ -400,9 +419,10 @@ def render_proiezioni_future():
 
     st.info(
         "ℹ️ **Logica della proiezione** — Il **versamento ricorrente** è stimato dai "
-        "soli **acquisti ETF** (il tuo PAC): i **bond**, che compri spot, non entrano "
-        "nel versamento mensile ma sono inclusi nel **capitale iniziale** perché "
-        "continuano a rendere. Lo storico ETF è composto da acquisti; eventuali vendite "
+        "soli **acquisti ETF** (il tuo PAC). La proiezione parte dal tuo **primo "
+        "versamento** con capitale 0 ed è sul solo perimetro **ETF** (i **bond**, "
+        "comprati spot, sono esclusi), così è confrontabile con l'andamento reale "
+        "del portafoglio. Lo storico ETF è composto da acquisti; eventuali vendite "
         "non sarebbero distinguibili e verrebbero contate come versamenti. Puoi "
         "correggere manualmente i valori qui sotto se non rispecchiano il tuo piano."
     )
@@ -415,10 +435,10 @@ def render_proiezioni_future():
     col1, col2, col3 = st.columns(3)
     with col1:
         valore_iniziale = st.number_input(
-            "Capitale iniziale (€)",
+            "Capitale già investito al primo versamento (€)",
             min_value=0.0, value=float(round(capitale_iniziale_default, 2)), step=500.0, format="%.2f",
-            help="Patrimonio di partenza. Precompilato col valore attuale ETF + Bond "
-                 "(entrambi continuano a rendere)."
+            help="Capitale presente prima del primo versamento ETF (di norma 0). "
+                 "Il primo PAC viene versato nella data di inizio della proiezione."
         )
         versamento_mensile = st.number_input(
             "Versamento mensile PAC (€)",
@@ -467,9 +487,10 @@ def render_proiezioni_future():
             )
 
     # ---------------- Calcolo proiezioni ----------------
-    df_atteso = _proietta_deterministico(valore_iniziale, versamento_mensile, anni, rendimento_annuo, step_up)
-    df_ott = _proietta_deterministico(valore_iniziale, versamento_mensile, anni, rendimento_annuo + spread_scenari, step_up)
-    df_pess = _proietta_deterministico(valore_iniziale, versamento_mensile, anni, rendimento_annuo - spread_scenari, step_up)
+    df_atteso = _proietta_deterministico(valore_iniziale, versamento_mensile, anni, rendimento_annuo, step_up, data_inizio)
+    df_ott = _proietta_deterministico(valore_iniziale, versamento_mensile, anni, rendimento_annuo + spread_scenari, step_up, data_inizio)
+    df_pess = _proietta_deterministico(valore_iniziale, versamento_mensile, anni, rendimento_annuo - spread_scenari, step_up, data_inizio)
+    data_fine = df_atteso['data'].iloc[-1]
 
     capitale_finale = df_atteso['capitale'].iloc[-1]
     versato_totale = df_atteso['versato_cumulato'].iloc[-1]
@@ -480,6 +501,8 @@ def render_proiezioni_future():
     # ---------------- Risultati sintetici ----------------
     st.divider()
     st.subheader(f"📊 Risultato atteso tra {anni} anni")
+    if data_inizio is not None:
+        st.caption(f"Orizzonte fisso: dal {data_inizio:%d/%m/%Y} (primo versamento) al {data_fine:%m/%Y}.")
 
     m1, m2, m3, m4 = st.columns(4)
     with m1:
@@ -518,15 +541,6 @@ def render_proiezioni_future():
         x=df_atteso['data'], y=df_atteso['versato_cumulato'], name="Capitale versato",
         line=dict(color='#888', width=2, dash='dash')
     ))
-    # Storico reale del portafoglio ETF dal primo investimento ad oggi
-    try:
-        from database import get_etf_history
-        df_storico = _storico_portafoglio_etf(
-            st.session_state.get('etf_transactions', []), get_etf_history()
-        )
-    except Exception:
-        df_storico = pd.DataFrame()
-
     if not df_storico.empty:
         fig.add_trace(go.Scatter(
             x=df_storico['data'], y=df_storico['valore'], name="Storico portafoglio ETF",
@@ -544,7 +558,42 @@ def render_proiezioni_future():
         xaxis_title="Anno", yaxis_title="Capitale (€)",
         height=450, hovermode='x unified', margin=dict(t=50, b=10)
     )
+    if data_inizio is not None:
+        oggi_ts = pd.Timestamp.now().normalize()
+        fig.add_vline(x=oggi_ts, line=dict(color='#aaa', width=1, dash='dot'))
+        # Zoom sul periodo gia' trascorso: proiezioni, storico e versato sono
+        # sovrapposti dal primo versamento, ma su 15 anni restano schiacciati.
+        if st.toggle("🔍 Zoom sul periodo storico (dal primo versamento a oggi)", value=True,
+                     key="zoom_storico_proiezioni"):
+            fine_zoom = oggi_ts + pd.DateOffset(months=2)
+            y_max = max(
+                df_ott.loc[df_ott['data'] <= fine_zoom, 'capitale'].max(),
+                df_storico['valore'].max() if not df_storico.empty else 0,
+            )
+            fig.update_xaxes(range=[data_inizio - pd.DateOffset(days=10), fine_zoom])
+            fig.update_yaxes(range=[0, y_max * 1.08])
     st.plotly_chart(fig, use_container_width=True)
+
+    # ---------------- Confronto reale vs atteso ad oggi ----------------
+    if data_inizio is not None and not df_storico.empty:
+        oggi = pd.Timestamp.now().normalize()
+        passati = df_atteso[df_atteso['data'] <= oggi]
+        if not passati.empty and oggi <= data_fine:
+            riga = passati.iloc[-1]
+            reale = float(df_storico['valore'].iloc[-1])
+            versato_reale = float(df_storico['versato'].iloc[-1])
+            r1, r2, r3 = st.columns(3)
+            with r1:
+                st.metric("Oggi: valore reale ETF", f"€{reale:,.0f}",
+                          delta=f"€{reale - riga['capitale']:,.0f} vs atteso")
+            with r2:
+                st.metric(f"Oggi: atteso ({rendimento_annuo:.1f}%)", f"€{riga['capitale']:,.0f}",
+                          help=f"Valore della proiezione attesa al {riga['data']:%d/%m/%Y}.")
+            with r3:
+                st.metric("Oggi: versato reale vs proiezione", f"€{versato_reale:,.0f}",
+                          delta=f"€{versato_reale - riga['versato_cumulato']:,.0f} vs proiezione",
+                          delta_color="off",
+                          help="Differenza dovuta a versamenti reali diversi dalla media impostata.")
 
     # ---------------- Monte Carlo ----------------
     st.divider()
@@ -570,6 +619,9 @@ def render_proiezioni_future():
                                 line=dict(width=0), fill='tonexty', fillcolor='rgba(31,119,180,0.3)'))
     fig_mc.add_trace(go.Scatter(x=date_mc, y=percentili['p50'], name="Mediana",
                                 line=dict(color='#1f77b4', width=3)))
+    if not df_storico.empty:
+        fig_mc.add_trace(go.Scatter(x=df_storico['data'], y=df_storico['valore'],
+                                    name="Storico portafoglio ETF", line=dict(color='#ff7f0e', width=3)))
     fig_mc.update_layout(
         title=f"Distribuzione degli esiti ({int(n_sim)} simulazioni)",
         xaxis_title="Anno", yaxis_title="Capitale (€)",
@@ -617,7 +669,7 @@ def render_proiezioni_future():
         else:
             delta = pmt - versamento_mensile
             st.success(
-                f"Per raggiungere **€{obiettivo:,.0f}** in **{anni} anni** "
+                f"Per raggiungere **€{obiettivo:,.0f}** in **{anni} anni** (entro {data_fine:%m/%Y}) "
                 f"(rendimento {rendimento_annuo:.1f}%) devi versare **€{pmt:,.0f}/mese**."
             )
             if delta > 0:
@@ -633,7 +685,7 @@ def render_proiezioni_future():
             )
         else:
             st.success(
-                f"Per raggiungere **€{obiettivo:,.0f}** in **{anni} anni** versando "
+                f"Per raggiungere **€{obiettivo:,.0f}** in **{anni} anni** (entro {data_fine:%m/%Y}) versando "
                 f"**€{versamento_mensile:,.0f}/mese** serve un rendimento annuo del **{r:.2f}%**."
             )
             if r > rendimento_annuo + 2:
